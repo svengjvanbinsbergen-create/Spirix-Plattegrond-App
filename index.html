@@ -22,12 +22,14 @@
 <main id="start">
   <h1>Je plattegronden</h1>
   <p class="s intro">Ontruimingsplattegronden en calamiteitenplattegronden voor de brandweer, volgens NEN-ISO 7010, NEN-ISO 23601 en NEN 1414. Je werk wordt bewaard in deze browser.</p>
-  <div id="lijst" class="lijst"></div>
-  <div id="leeg" class="leeg card" hidden>
-    <h2>Nog geen plattegronden</h2>
-    <p>Begin met je bestaande plattegrond: een foto, een scan, een PDF of een DXF-tekening van de architect. De app zet hem recht en neemt de muren over. Daarna teken je verder.</p>
-    <div class="rij"><button class="btn primary" id="bNieuw2" type="button">+ Nieuw project</button><button class="btn" id="bImporteer2" type="button">Bestand openen</button></div>
+  <div id="sleepvak" class="sleepvak" tabindex="0" role="button" aria-label="Plattegrond kiezen of hierheen slepen">
+    <svg viewBox="0 0 48 48" width="54" height="54" aria-hidden="true"><path d="M10 30v8h28v-8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 30V8m-9 9 9-9 9 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <b>Sleep je plattegrond hierheen</b>
+    <span>PNG, JPG, PDF of DXF · of een reservekopie (.json)</span>
+    <div class="rij"><button class="btn primary" id="bKies" type="button">Bestand kiezen</button><button class="btn" id="bFoto" type="button">📷 Foto maken</button><button class="btn" id="bNieuw2" type="button">Leeg beginnen</button></div>
   </div>
+  <h2 id="kopLijst" hidden>Projecten</h2>
+  <div id="lijst" class="lijst"></div>
 </main>
 
 <!-- nieuw project -->
@@ -36,13 +38,14 @@
     <h2>Nieuw project</h2>
     <label class="veld"><span>Naam van het bedrijf of gebouw</span><input id="nNaam" required maxlength="80" placeholder="bijv. Bakkerij De Vries, hoofdvestiging"></label>
     <label class="veld"><span>Adres (komt onderaan op elke plattegrond)</span><input id="nAdres" maxlength="120" placeholder="bijv. Industrieweg 12, Sneek"></label>
-    <div class="knoppen"><button class="btn" value="weg" type="button" data-sluit>Annuleren</button><button class="btn primary" value="ok">Verder: plattegrond inlezen</button></div>
+    <div class="knoppen"><button class="btn" value="weg" type="button" data-sluit>Annuleren</button><button class="btn primary" value="ok" id="nKnop">Verder: plattegrond inlezen</button></div>
   </form>
 </dialog>
 
 <dialog id="dlgMelding" class="venster klein"><p id="mTekst"></p><div class="knoppen"><button class="btn" id="mNee" type="button"></button><button class="btn primary" id="mJa" type="button"></button></div></dialog>
 
-<input type="file" id="fImport" accept=".html,.htm,.json" hidden>
+<input type="file" id="fImport" accept="image/*,.png,.jpg,.jpeg,.pdf,.dxf,.dwg,.json,.html,.htm,application/pdf" hidden>
+<input type="file" id="fFoto" accept="image/*" capture="environment" hidden>
 
 <!-- plattegrond inlezen -->
 <section id="wiz" hidden>

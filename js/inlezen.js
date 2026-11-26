@@ -268,13 +268,14 @@ const Inlezen = (() => {
   }
 
   /* ---------- openen / sluiten ---------- */
-  function open(projNaam, deelNaam, cb){
+  function open(projNaam, deelNaam, cb, bestand){
     klaarCb = cb;
     W = {stap: 'bestand', naam: deelNaam || '', bron: null, recht: null, schoon: null, hoeken: null, schaalPts: [], mPerPx: null, graaf: null, murenAan: true,
       opt: {licht: 50, zw: false, kleur: true, uit: false, gev: 50, dubbel: true, deuren: true}};
     $('#wProj').textContent = projNaam || '';
     $('#start').hidden = true; $('.kop').hidden = true; $('#wiz').hidden = false;
     paneel(); requestAnimationFrame(teken);
+    if (bestand) laadBestand(bestand);
   }
   function sluit(klaar){ $('#wiz').hidden = true; $('#start').hidden = false; $('.kop').hidden = false; const cb = klaarCb; klaarCb = null; W = null; if (!klaar && cb) cb(null); }
 
