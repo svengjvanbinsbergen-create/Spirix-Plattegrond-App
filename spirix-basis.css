@@ -1,0 +1,61 @@
+/* Spirix · basis voor elke app (versie 1, 25-11-2026)
+   Vast voor alle Spirix-apps. Een app zet alleen --accent en --accent-bg (en eventueel --accent-ink) op zijn eigen kleur.
+   Zet nunito-latin-wght-normal.woff2 in fonts/ (zelf gehost, geen verzoek naar Google). */
+@font-face{font-family:Nunito;font-style:normal;font-weight:200 1000;font-display:swap;
+  src:url(fonts/nunito-latin-wght-normal.woff2) format("woff2-variations"),url(fonts/nunito-latin-wght-normal.woff2) format("woff2")}
+:root{
+  /* merk Spirix (logo, "een app van Spirix", website, mail van Spirix) */
+  --spirix-groen:#04251F; --spirix-limoen:#AFE241; --spirix-creme:#F6EDDE;
+
+  /* basis van elke app */
+  --bg:#FAF6EF; --kaart:#FFFFFF; --ink:#2A2622; --soft:#72665A; --line:#EFE6DA; --zand:#F4EDE3;
+
+  /* kleur van de app: vervang door de accentkleur van jouw app (eisen: zie de brand guide) */
+  --accent:#04251F; --accent-bg:#E3ECE8; --accent-ink:#04251F;
+
+  /* betekenis: in elke app hetzelfde */
+  --green:#1E7A4C; --green-bg:#E6F4EC;            /* goed, conform */
+  --red:#B42318;   --red-bg:#FDECEA;              /* fout, direct gevaar, microfoon neemt op */
+  --amber:#6B5300; --amber-bg:#FFF3BF;            /* verbeterpunt, let op */
+  --warm-ink:#B93D0A; --warm:#FFEBDB;             /* te laat, niet gedaan */
+  --sky-ink:#3E5F8A; --sky:#EAF1FA;               /* binnenkort (alleen datums) */
+  --lilac-ink:#5B46A0; --lilac:#EAE4F7;           /* voorstel van de app, nog niet door een mens gekozen */
+  --neutraal-ink:#3E4A5A; --neutraal:#EEF0F3;     /* neutraal */
+
+  /* vorm */
+  --shadow:0 1px 0 #EFE6DA,0 6px 20px rgba(120,90,50,.05);
+  --r-klein:14px; --r-knop:18px; --r-kaart:24px; --r-venster:28px; --r-pil:999px;
+}
+*{box-sizing:border-box;margin:0;font-family:Nunito,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+body{background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+h1{font-size:28px;font-weight:800;margin:2px 0 18px}
+h2{font-size:18px;font-weight:700;margin:22px 0 12px}
+.s{color:var(--soft);font-size:13px}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+.card{background:var(--kaart);border-radius:var(--r-kaart);box-shadow:var(--shadow);padding:18px 20px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:10px 20px;border-radius:var(--r-knop);font-weight:800;font-size:16px}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.ghost{background:#fff;box-shadow:inset 0 0 0 1.5px #E8DDCD}
+.btn.sm{min-height:40px;font-size:14px;border-radius:var(--r-klein);padding:0 14px}
+.badge{display:inline-flex;align-items:center;height:25px;padding:0 10px;border-radius:var(--r-pil);font-size:12.5px;font-weight:800;white-space:nowrap}
+.b-goed{background:var(--green-bg);color:var(--green)} .b-fout{background:var(--red-bg);color:var(--red)}
+.b-verbeter{background:var(--amber-bg);color:var(--amber)} .b-laat{background:var(--warm);color:var(--warm-ink)}
+.b-binnenkort{background:var(--sky);color:var(--sky-ink)} .b-voorstel{background:var(--lilac);color:var(--lilac-ink)}
+.b-open{background:var(--neutraal);color:var(--neutraal-ink)} .b-klaar{background:var(--accent-bg);color:var(--accent-ink)}
+input,textarea,select{font:inherit;font-size:16px;color:var(--ink);background:#FCFAF6;border:0;box-shadow:inset 0 0 0 1.5px #EADFCF;border-radius:20px;padding:12px 14px}
+input:focus,textarea:focus,select:focus{outline:none;box-shadow:inset 0 0 0 2px var(--accent);background:#fff}
+.toast{background:var(--accent-bg);color:var(--accent-ink);border-radius:var(--r-knop);padding:10px 14px;font-weight:700;font-size:14px}
+.hint{background:#F4EFE7;color:#4A4036;border-radius:16px;padding:10px 12px;font-size:14px}
+
+/* "een app van Spirix" (inlogscherm, Account › Over) */
+.van-spirix{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--soft)}
+.van-spirix img{width:20px;height:20px}
+
+/* veldmodus en zonmodus: in elke app */
+body.veld{font-size:16.5px} body.veld .btn{min-height:62px;font-size:17.5px} body.veld .btn.sm{min-height:50px;font-size:15.5px}
+body.zon{--bg:#fff;--soft:#1f2630;--line:#5b6472;background:#fff}
+body.zon .card{box-shadow:0 0 0 2px #141A22} body.zon .btn.ghost,body.zon input,body.zon textarea{box-shadow:inset 0 0 0 2px #141A22}
+body.zon .b-goed{background:var(--green);color:#fff} body.zon .b-fout{background:var(--red);color:#fff} body.zon .b-verbeter{background:#A65A00;color:#fff}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}

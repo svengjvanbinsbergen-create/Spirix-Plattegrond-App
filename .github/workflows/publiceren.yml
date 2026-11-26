@@ -1,0 +1,58 @@
+# Spirix Plattegrond: de app online zetten op Cloudflare Pages (project "spirix-plattegrond"), net als Werkplekinspectie.
+# Start: elke push naar main, of handmatig via Actions > Publiceren > Run workflow.
+# Veiligheid: geen acties van derden (geen uses:), wrangler op een vaste versie, GITHUB_TOKEN mag alleen lezen,
+# en alleen de bestanden van de app gaan mee (allowlist hieronder; geen tools of README).
+# Geheimen (Settings > Environments > productie): CLOUDFLARE_API_TOKEN (Pages bewerken) en CLOUDFLARE_ACCOUNT_ID.
+# Zolang die ontbreken, slaat de taak het publiceren over met een melding (geen fout).
+name: Publiceren
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publiceren
+  cancel-in-progress: false
+
+jobs:
+  publiceer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: productie
+    steps:
+      - name: Code ophalen (zonder acties van derden)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          KOP="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$KOP" fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='Commit %h: %s'
+
+      - name: Publicatiemap bouwen en controleren
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp -r index.html bewerken.html manifest.json _headers spirix-basis.css css js vendor fonts icons dist/
+          if grep -rniE "service.role|sb_secret_|BEGIN (RSA|OPENSSH) PRIVATE KEY" dist; then echo "Mogelijk geheim gevonden, gestopt."; exit 1; fi
+          du -sh dist
+
+      - name: Publiceren op Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::notice::Geheimen ontbreken (Settings > Environments > productie). Publiceren overgeslagen."
+            exit 0
+          fi
+          npx --yes wrangler@4.162.0 pages project create spirix-plattegrond --production-branch main >/dev/null 2>&1 || true
+          npx --yes wrangler@4.162.0 pages deploy dist --project-name spirix-plattegrond --branch main --commit-dirty=true

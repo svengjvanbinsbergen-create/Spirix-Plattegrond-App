@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; script-src-attr 'none'; connect-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<title>Spirix Plattegrond</title>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<style id="pageStyle">@page{size:A3 portrait;margin:0}</style>
+<link rel="stylesheet" href="css/editor.css">
+<link rel="stylesheet" href="css/blad.css">
+</head>
+<body>
+<div id="laden" class="laden">Plattegronden laden…</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="icondefs"></defs></svg>
+
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <div class="logo" id="bHome" role="button" tabindex="0" title="Startscherm van dit project"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 20V8l8-4 8 4v12" fill="none" stroke="#fff" stroke-width="2"></path><path d="M9 20v-6h6v6" fill="none" stroke="#fff" stroke-width="2"></path></svg></div>
+      <div class="bname">Ontruimingsplattegronden<small></small></div>
+      <span class="modepill" title="Je bewerkt de calamiteitenplattegronden voor de brandweer. Klik op het huisje om te wisselen.">Brandweer</span>
+    </div>
+    <nav class="tabs" id="tabs"></nav>
+    <div class="acts">
+      <div class="vmode" role="group" aria-label="Weergave"><button id="vmView" type="button" title="Alleen bekijken: slepen verschuift de kaart, niets kan per ongeluk veranderen"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"></path><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"></circle></svg><span class="bt">Bekijken</span></button><button id="vmEdit" type="button" title="Bewerken: symbolen, routes en muren aanpassen"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path></svg><span class="bt">Bewerken</span></button></div>
+      <button class="btn icon" id="bUndo" title="Ongedaan maken (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5" fill="none" stroke="currentColor" stroke-width="2"></path><path d="M4 9h10a6 6 0 010 12h-3" fill="none" stroke="currentColor" stroke-width="2"></path></svg></button>
+      <button class="btn icon" id="bRedo" title="Opnieuw (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5" fill="none" stroke="currentColor" stroke-width="2"></path><path d="M20 9H10a6 6 0 000 12h3" fill="none" stroke="currentColor" stroke-width="2"></path></svg></button>
+      <button class="btn" id="bHelp" title="Uitleg">?</button>
+      <button class="btn" id="bSettings" title="Teksten &amp; instellingen"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="2"></path></svg><span class="bt">Instellingen</span></button>
+      <button class="btn" id="bPrint" title="Afdrukken / PDF"><svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z" fill="none" stroke="currentColor" stroke-width="2"></path></svg><span class="bt">Afdrukken</span></button>
+      <button class="btn" id="bDownload" title="Reservekopie van dit project downloaden (.json)"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2"></path></svg><span class="bt">Reservekopie</span></button>
+      <span class="savestate" id="saveState">Opgeslagen</span>
+      <button class="btn primary" id="bSave" title="Opslaan (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z M8 3v6h8V3 M8 21v-7h8v7" fill="none" stroke="currentColor" stroke-width="2"></path></svg>Opslaan</button>
+    </div>
+  </header>
+  <div class="main">
+    <aside class="side left">
+      <div class="sec">
+        <h3>Gereedschap</h3>
+        <div class="tools" id="tools"></div>
+      </div>
+      <div class="sec quick"><div class="wlrow" id="wlRow"></div><div class="qstrip" id="quick"></div></div>
+      <details class="sec fold" id="buildSec" data-fold="build">
+        <summary><h3>Bouwkundig <span class="sum">alle onderdelen</span></h3></summary>
+        <div class="tools" id="tools2"></div>
+        <div id="buildOpts"></div>
+        <div id="openCat"></div>
+        <div id="objCat"></div>
+        <div id="libCat"></div>
+      </details>
+      <div class="sec">
+        <h3>Symbolen</h3>
+        <input class="search" id="q" placeholder="Zoek symbool…" autocomplete="off">
+        <div id="palette"></div>
+        <p class="muted" style="margin:10px 0 0">Klik een symbool en klik daarna op de kaart (blijft actief voor meer). Slepen naar de kaart kan ook.</p>
+      </div>
+    </aside>
+    <section class="stage" id="stage">
+      <svg id="cv" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="banner" id="draftBanner" hidden=""></div>
+      <div class="banner off" id="offBanner" hidden=""></div>
+      <div class="wtb" id="wtb" hidden=""></div>
+      <div class="compass" id="compass"></div>
+      <div class="zoom">
+        <button class="btn" id="zIn" title="Inzoomen">+</button>
+        <button class="btn" id="zOut" title="Uitzoomen">−</button>
+        <button class="btn" id="zFit" title="Passend maken">⤢</button>
+      </div>
+      <div class="chips" id="chips"></div>
+      <div class="hint" id="hint"></div>
+    </section>
+    <aside class="side right" id="props"></aside>
+  </div>
+</div>
+
+<div id="home" hidden="">
+  <div class="home-in">
+    <div class="home-brand"><div class="logo"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 20V8l8-4 8 4v12" fill="none" stroke="#fff" stroke-width="2"></path><path d="M9 20v-6h6v6" fill="none" stroke="#fff" stroke-width="2"></path></svg></div><div><b>Plattegronden</b><small id="homeBedrijf"></small></div><span style="flex:1"></span><a class="btn" href="./">← Alle projecten</a></div>
+    <h1>Wat wil je bewerken?</h1>
+    <div class="home-cards">
+      <button class="hcard" data-mode="ontr"><div class="hc-ic" id="hcIcO"></div><b>Ontruimingsplattegronden</b><span>De plattegronden die in het gebouw hangen: vluchtroutes, nooduitgangen, blusmiddelen, EHBO, BHV-alarmknoppen en "U bevindt zich hier".</span><small id="hcO"></small></button>
+      <button class="hcard cal" data-mode="cal"><div class="hc-ic" id="hcIcC"></div><b>Calamiteitenplattegronden <em>brandweer</em></b><span>Voor de brandweer bij een calamiteit: toegang, BMC en sleutelkluis, afsluiters, bluswater en opstelplaatsen, en waar gevaarlijke stoffen, gasflessen en verfkasten staan.</span><small id="hcC"></small></button>
+    </div>
+    <p class="home-note">Muren, deuren en machines bewerk je in de ontruimingsplattegronden; de brandweerversie neemt ze automatisch over. Symbolen en teksten zijn per versie apart. Terug naar dit scherm: klik op het huisje linksboven.</p>
+  </div>
+</div>
+
+<div id="printView" hidden="">
+  <div class="pv-top">
+    <button class="btn" id="pvBack">← Terug naar bewerken</button>
+    <span class="lbl">Afdrukken:</span>
+    <select id="pvWhat" class="btn"></select>
+    <span class="lbl">Papier:</span>
+    <div class="seg" id="pvPaper"><button data-p="A3" class="on">A3</button><button data-p="A4">A4</button></div>
+    <span class="muted" id="pvCount"></span>
+    <span style="flex:1"></span>
+    <button class="btn primary" id="pvGo">Afdrukken / opslaan als PDF</button>
+  </div>
+  <div class="pv-pages" id="pvPages"></div>
+</div>
+<div id="printRoot"></div>
+
+<dialog id="dlgAsk">
+  <div class="dlg-b" style="padding:18px 20px"><p id="askMsg" style="margin:0 0 14px;line-height:1.45"></p>
+  <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="askNo"></button><button class="btn primary" id="askYes"></button></div></div>
+</dialog>
+<dialog id="dlgSettings">
+  <div class="dlg-h">Teksten &amp; instellingen <button class="btn icon x" data-close="">✕</button></div>
+  <div class="dlg-b">
+    <p class="muted" style="margin-top:0">Deze teksten staan op álle plattegronden. Eén keer aanpassen = overal aangepast. Begin een regel met <b>-</b> voor een opsommingsteken; een lege regel geeft witruimte.</p>
+    <div class="cols3">
+      <div class="field"><label>Wat te doen bij een ongeval</label><textarea id="tOngeval"></textarea></div>
+      <div class="field"><label>Wat te doen bij brand</label><textarea id="tBrand"></textarea></div>
+      <div class="field"><label>Wat te doen bij ontruiming</label><textarea id="tOntruiming"></textarea></div>
+    </div>
+    <div class="field"><label>Informatie voor de brandweer (alleen op de brandweerplattegronden; tekst tussen [ ] nog invullen)</label><textarea id="tBrw" style="min-height:118px"></textarea></div>
+    <div class="field"><label>Voettekst (adres)</label><input type="text" id="tAdres"></div>
+    <div class="row">
+      <div class="field" style="flex:1"><label>Vastgesteld door (optioneel, komt onderaan)</label><input type="text" id="tVast" placeholder="bijv. QHSE-manager"></div>
+      <div class="field" style="width:150px"><label>Symboolgrootte</label><input type="number" id="tSize" min="30" max="120" step="2"></div>
+      <div class="field" style="width:150px"><label>Breedte vluchtroute</label><input type="number" id="tRoute" min="16" max="120" step="2"></div>
+    </div>
+    <label class="check" style="margin:0 0 8px"><input type="checkbox" id="tObjWarn"> Waarschuwingen bij machines en inrichting tonen (staat over een muur, op een vluchtroute of onder een symbool). Alleen voor jou, in de bewerkweergave.</label>
+    <label class="check" style="margin:0 0 12px"><input type="checkbox" id="tGrey"> Machines, inrichting, lijnen en stippellijnen grijs afdrukken (muren, vluchtroutes en symbolen blijven goed zichtbaar)</label>
+    <div class="row">
+      <button class="btn" id="bCsv">Inventaris exporteren (CSV)</button>
+      <span class="muted">Alle symbolen van alle gebouwdelen, bruikbaar als controlelijst.</span>
+    </div>
+  <div class="dlg-f"><button class="btn primary" data-close="">Klaar</button></div>
+</dialog>
+
+<dialog id="dlgExport">
+  <div class="dlg-h">Wijzigingen meenemen <button class="btn icon x" data-close="">✕</button></div>
+  <div class="dlg-b">
+    <p style="margin-top:0;line-height:1.5">Dit is een <b>losse kopie</b>. Wat je hier verandert, komt niet vanzelf in de gedeelde online versie. Zo neem je het mee:</p>
+    <ol style="line-height:1.6;margin:0 0 12px 18px;padding:0">
+      <li>Klik <b>Download wijzigingen</b>. Lukt downloaden hier niet, klik dan <b>Kopieer tekst</b>.</li>
+      <li>Open de <a href="https://claude.ai/artifact/7zxXoRvvLu639LfPavb2SQ" target="_blank" rel="noopener">gedeelde versie</a>.</li>
+      <li>Ga daar naar <b>Instellingen → Wijzigingen uit een losse kopie overnemen</b> en kies het bestand (of plak de tekst).</li>
+    </ol>
+    <div class="row" style="gap:8px;margin-bottom:10px"><button class="btn primary" id="exDl">Download wijzigingen</button><button class="btn" id="exCopy">Kopieer tekst</button><span class="muted" id="exMsg"></span></div>
+    <textarea id="exText" readonly="" style="width:100%;min-height:110px;font-family:ui-monospace,Consolas,monospace;font-size:11px"></textarea>
+  </div>
+  <div class="dlg-f"><button class="btn primary" data-close="">Klaar</button></div>
+</dialog>
+<dialog id="dlgImport">
+  <div class="dlg-h">Wijzigingen uit een losse kopie overnemen <button class="btn icon x" data-close="">✕</button></div>
+  <div class="dlg-b">
+    <div id="imStep1">
+      <p style="margin-top:0;line-height:1.5">Kies het bestand uit de losse kopie: het opgeslagen <b>.html</b>-bestand, of het <b>.json</b>-bestand van "Download wijzigingen". Je kunt de tekst ook hieronder plakken.</p>
+      <div class="row" style="gap:8px;margin-bottom:10px"><input type="file" id="imFile" accept=".html,.htm,.json,.txt"></div>
+      <textarea id="imText" placeholder="…of plak hier de gekopieerde tekst" style="width:100%;min-height:90px;font-family:ui-monospace,Consolas,monospace;font-size:11px"></textarea>
+      <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn" id="imRead">Tekst lezen</button></div>
+    </div>
+    <div id="imStep2" hidden="">
+      <p style="margin-top:0;line-height:1.5" id="imIntro"></p>
+      <div id="imList"></div>
+      <p class="muted" style="margin:10px 0 0">Aangevinkte onderdelen vervangen wat nu online staat. Ongedaan maken (Ctrl+Z) kan daarna nog.</p>
+    </div>
+  </div>
+  <div class="dlg-f"><button class="btn" data-close="">Annuleren</button><button class="btn primary" id="imApply" hidden="">Overnemen</button></div>
+</dialog>
+
+<dialog id="dlgHelp">
+  <div class="dlg-h">Zo werkt het <button class="btn icon x" data-close="">✕</button></div>
+  <div class="dlg-b help">
+    <div class="steps4">
+      <div><b>1</b><span><b>Kies een gebouwdeel</b> bovenin.</span></div>
+      <div><b>2</b><span><b>Sleep</b> een symbool links op de kaart; klik iets om het te verplaatsen of aan te passen.</span></div>
+      <div><b>3</b><span><b>Muren, deuren, machines:</b> open <i>Bouwkundig</i> links. Een muur sleep je meteen; een deur sleep je op een muur.</span></div>
+      <div><b>4</b><span><b>Opslaan</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) en <b>Afdrukken</b> rechtsboven.</span></div>
+    </div>
+    <details class="more"><summary>Meer uitleg en sneltoetsen</summary>
+    <ol>
+      <li><b>Twee versies:</b> via het huisje linksboven kies je <b>Ontruimingsplattegronden</b> (hangen in het gebouw) of <b>Calamiteitenplattegronden</b> voor de brandweer. Muren, deuren en machines bewerk je alleen in de ontruimingsplattegronden; de brandweerversie neemt ze over. In de brandweerversie plaats je brandweersymbolen (BMC, sleutelkluis, afsluiters, brandkranen, opstelplaatsen) en opslag: selecteer een verfkast, gasflessen of gevaarlijke stoffen en vul rechts in wat er staat en hoeveel. Dat komt genummerd in de tabel op de afdruk. Er is ook een <b>overzicht van de begane grond</b>: kantoor, Hal 1 en Hal 2/3 samen, met alle brandweersymbolen. De tekst "Informatie voor de brandweer" pas je aan bij Instellingen.</li>
+      <li><b>Kies een gebouwdeel</b> bovenin. Met <b>+ Gebouwdeel</b> lees je nog een hal of verdieping in.</li>
+      <li><b>Symbool toevoegen:</b> klik links op een symbool en klik op de kaart. Het symbool blijft actief, dus je kunt er meer plaatsen. <kbd>Esc</kbd> stopt.</li>
+      <li><b>Verplaatsen</b> door te slepen. <b>Verwijderen</b> met <kbd>Delete</kbd>. Klopt een symbool niet? Selecteer het en kies rechts het juiste type.</li>
+      <li><b>Vluchtroute:</b> kies "Vluchtroute" en klik punt voor punt in de looprichting (van binnen naar de uitgang). Dubbelklik of <kbd>Enter</kbd> om af te ronden. Houd <kbd>Shift</kbd> ingedrukt voor rechte lijnen.</li>
+      <li><b>Muren en deuren op slot:</b> met de schakelaar <b>Muren en deuren bewerken</b> links zet je de bouwkunde aan of uit. Staat hij uit, dan kun je muren, deuren en ramen niet per ongeluk verschuiven; symbolen, vluchtroutes en machines blijven gewoon te bewerken. Kies je Muur, Deur of Roldeur, dan gaat hij vanzelf aan.</li>
+      <li><b>Muren:</b> sleep een muur om hem te verplaatsen; aangesloten muren rekken mee. Sleep een hoekpunt om een hoek te verplaatsen. Klik een muur voor de werkbalk (lengte, splitsen, verwijderen). Nieuwe muur: kies <b>Muur</b>, klik het beginpunt en elke hoek, <b>dubbelklik</b> om af te ronden (of sleep van begin naar eind); daarna sta je weer op Selecteren. Muren lijnen vanzelf uit (alleen als het echt dichtbij is) en schuiven in stappen van 10 cm; houd <kbd>Alt</kbd> ingedrukt tijdens het slepen om vrij te slepen. Maten zijn eerst geschat; typ één keer de echte lengte van een muur in het lengteveld, dan kloppen alle maten. <kbd>Delete</kbd> op een hoekpunt maakt de muren los (ze blijven staan).</li>
+      <li><b>Deuren en ramen:</b> sleep een deur, dubbele deur, schuifdeur, roldeur of raam uit de lijst <b>Bouwkundig</b> op een muur (of klik erop en klik op de muur). Hij klikt vast en maakt een opening. Klik de deur voor de werkbalk: draairichting en scharnier omzetten, breedte (0,9 of 90 cm), dupliceren, verwijderen. Sleep je een deur in een bestaand deurgat, dan wordt de muur gesloten en past de breedte vanzelf. Slepen schuift hem langs de muur.</li>
+      <li><b>Machines en inrichting:</b> sleep een machine, stelling, werkbank, kast, tafel of opslag uit <b>Bouwkundig</b> op de kaart (of klik erop en klik op de kaart). Hij lijnt vanzelf uit op muren en andere objecten (<kbd>Alt</kbd> = niet uitlijnen). Klik hem voor de werkbalk: naam, maat, draaien 90°, dupliceren, verwijderen. Sleep de hoekjes voor de maat en het bolletje erboven om te draaien.</li>
+      <li><b>Iets onder een ander onderdeel</b> (bijv. een muur onder een symbool of label)? Houd <kbd>Alt</kbd> ingedrukt en klik: je kiest het onderdeel eronder; nog een keer Alt+klik kiest het volgende.</li>
+      <li><b>Wisvlak:</b> dekt iets op de onderlegger af (bijv. een oude route, een vervallen ruimte of een oude machine). Selecteer het wisvlak en kies <b>Vervangen door</b> om er meteen een nieuwe machine of stelling op te zetten.</li>
+      <li><b>Ophanglocaties:</b> elke plek waar een plattegrond hangt heeft een eigen "U bevindt zich hier". Kies bij de locatie naar welke kant je kijkt als je ervoor staat (noord, oost, zuid of west): die kant komt boven op de afdruk, zodat links en rechts kloppen met het echt. Symbolen plaats je maar één keer; ze komen op alle versies en blijven rechtop.</li>
+      <li><b>Weergave draaien:</b> met het kompas rechtsboven in het werkveld draai je het beeld (⟲ ⟳, of klik het kompas en kies welke kant boven). Alleen de weergave draait; de tekening en de afdruk veranderen niet.</li>
+      <li><b>Bewaren</b> gaat vanzelf, in deze browser. Met <b>Reservekopie</b> download je het hele project als bestand; dat open je weer via het startscherm.</li>
+      <li><b>Afdrukken:</b> kies een ophanglocatie of alles, en druk af of sla op als PDF.</li>
+    </ol>
+    <p class="note">Sneltoetsen: <kbd>V</kbd> selecteren · <kbd>R</kbd> vluchtroute · <kbd>M</kbd> muur ·<kbd>Ctrl</kbd>+<kbd>D</kbd> dupliceren · pijltjestoetsen verschuiven · scrollen zoomt · slepen op lege plek of <kbd>spatie</kbd>+slepen verschuift de kaart.</p>
+    </details>
+  </div>
+  <div class="dlg-f"><button class="btn primary" data-close="">Begrepen</button></div>
+</dialog>
+
+
+<script id="plan-data" type="application/json">{"parts":[]}</script>
+<script src="js/opslag.js"></script>
+<script src="js/laden.js"></script>
+</body>
+</html>

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; script-src-attr 'none'; worker-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<title>Spirix Plattegrond</title>
+<meta name="theme-color" content="#0E5A3C">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="spirix-basis.css">
+<link rel="stylesheet" href="css/start.css">
+</head>
+<body>
+<header class="kop">
+  <div class="merk"><img src="icons/icon.svg" alt="" width="34" height="34"><div><b>Plattegrond</b><small>een app van Spirix</small></div></div>
+  <span class="ruimte"></span>
+  <button class="btn" id="bImporteer" type="button">Bestand openen</button>
+  <button class="btn primary" id="bNieuw" type="button">+ Nieuw project</button>
+</header>
+
+<main id="start">
+  <h1>Je plattegronden</h1>
+  <p class="s intro">Ontruimingsplattegronden en calamiteitenplattegronden voor de brandweer, volgens NEN-ISO 7010, NEN-ISO 23601 en NEN 1414. Je werk wordt bewaard in deze browser.</p>
+  <div id="lijst" class="lijst"></div>
+  <div id="leeg" class="leeg card" hidden>
+    <h2>Nog geen plattegronden</h2>
+    <p>Begin met je bestaande plattegrond: een foto, een scan, een PDF of een DXF-tekening van de architect. De app zet hem recht en neemt de muren over. Daarna teken je verder.</p>
+    <div class="rij"><button class="btn primary" id="bNieuw2" type="button">+ Nieuw project</button><button class="btn" id="bImporteer2" type="button">Bestand openen</button></div>
+  </div>
+</main>
+
+<!-- nieuw project -->
+<dialog id="dlgNieuw" class="venster">
+  <form method="dialog" id="fNieuw">
+    <h2>Nieuw project</h2>
+    <label class="veld"><span>Naam van het bedrijf of gebouw</span><input id="nNaam" required maxlength="80" placeholder="bijv. Bakkerij De Vries, hoofdvestiging"></label>
+    <label class="veld"><span>Adres (komt onderaan op elke plattegrond)</span><input id="nAdres" maxlength="120" placeholder="bijv. Industrieweg 12, Sneek"></label>
+    <div class="knoppen"><button class="btn" value="weg" type="button" data-sluit>Annuleren</button><button class="btn primary" value="ok">Verder: plattegrond inlezen</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgMelding" class="venster klein"><p id="mTekst"></p><div class="knoppen"><button class="btn" id="mNee" type="button"></button><button class="btn primary" id="mJa" type="button"></button></div></dialog>
+
+<input type="file" id="fImport" accept=".html,.htm,.json" hidden>
+
+<!-- plattegrond inlezen -->
+<section id="wiz" hidden>
+  <header class="wkop">
+    <button class="btn" id="wTerug" type="button">← Terug</button>
+    <div class="wtitel"><b id="wProj"></b><small>Plattegrond inlezen</small></div>
+    <ol class="stappen" id="wStappen"><li>Bestand</li><li>Rechtzetten</li><li>Opschonen</li><li>Schaal</li><li>Muren</li></ol>
+    <span class="ruimte"></span>
+    <button class="btn primary" id="wVerder" type="button">Verder</button>
+  </header>
+  <div class="wbody">
+    <div class="wpaneel" id="wPaneel"></div>
+    <div class="wbeeld" id="wBeeld"><canvas id="wCanvas"></canvas><div class="wbezig" id="wBezig" hidden>Bezig…</div></div>
+  </div>
+</section>
+
+<script src="js/opslag.js"></script>
+<script src="js/herkennen.js"></script>
+<script src="js/dxf.js"></script>
+<script src="js/inlezen.js"></script>
+<script src="js/start.js"></script>
+</body>
+</html>

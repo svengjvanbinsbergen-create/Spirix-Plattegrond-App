@@ -1,0 +1,28 @@
+# Spirix Plattegrond
+
+Ontruimingsplattegronden en calamiteitenplattegronden voor de brandweer maken en bijhouden. Een app van Spirix.
+
+- **Inlezen:** foto, scan (JPG/PNG/PDF) of DXF-tekening. Rechtzetten (perspectief), opschonen, schaal instellen, muren en deuropeningen automatisch herkennen als voorstel. Alles in de browser; er gaat geen beeld naar een server.
+- **Tekentafel:** muren, deuren, machines, symbolen (NEN-ISO 7010-stijl), vluchtroutes, ophanglocaties met "U bevindt zich hier", zones, en een aparte brandweerversie (NEN 1414-stijl).
+- **Afdrukblad:** vrije indeling in millimeters op A3 (A4 verkleind): blokken voor kaart, legenda, tekstvakken, tekstregels met {deel} {locatie} {adres} {revisie}, logo, noordpijl, overzichtskaartje en de tabel gevaarlijke stoffen. Kleur en lettertype per blad.
+- **Opslag:** IndexedDB in de browser, per project. Reservekopie als .json. Later Supabase per bedrijf (zelfde basis als app.spirix.nl).
+
+## Bestanden
+
+| Pad | Wat |
+| --- | --- |
+| `index.html`, `js/start.js` | Startscherm: projecten, nieuw project, bestand openen |
+| `js/inlezen.js`, `js/herkennen.js`, `js/dxf.js` | Plattegrond inlezen en muren herkennen |
+| `bewerken.html`, `js/laden.js` | Tekentafel laden en automatisch bewaren |
+| `js/editor.js` | De tekentafel (gemaakt uit het prototype met `tools/maak_editor.py`) |
+| `js/blad.js`, `css/blad.css` | Afdrukblad met vrije indeling |
+| `js/opslag.js` | Opslag (IndexedDB) |
+| `vendor/pdfjs` | pdf.js 4.10.38 (Apache 2.0) om PDF's te lezen |
+
+Het oude losse HTML-bestand van het prototype open je via **Bestand openen** op het startscherm.
+
+## Online zetten
+
+Push naar `main` publiceert via GitHub Actions op Cloudflare Pages (project `spirix-plattegrond`). Nodig in Settings › Environments › `productie`: `CLOUDFLARE_API_TOKEN` en `CLOUDFLARE_ACCOUNT_ID`. Daarna in Cloudflare het eigen domein `plattegrond.spirix.nl` koppelen en bij TransIP een CNAME `plattegrond` naar `spirix-plattegrond.pages.dev.` zetten.
+
+Lokaal testen: `python3 -m http.server` in deze map en open http://localhost:8000.

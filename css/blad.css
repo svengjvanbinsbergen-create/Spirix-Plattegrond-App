@@ -1,0 +1,44 @@
+/* Spirix Plattegrond · afdrukblad met vrije indeling */
+.page.blad{position:relative;display:block;color:#000;background:#fff}
+.page.blad .bb{position:absolute;overflow:hidden;display:flex;flex-direction:column}
+.page.blad .bb-kaart,.page.blad .bb-mini,.page.blad .bb-noord,.page.blad .bb-logo{align-items:center;justify-content:center}
+.page.blad .bb>svg,.page.blad .bb>img{width:100%;height:100%;object-fit:contain;display:block}
+.page.blad .bb-noord>svg{width:100%;height:100%}
+.page.blad .bk-regel{flex:1;display:flex;align-items:center;line-height:1.05;padding:0 1mm;white-space:pre-wrap}
+.page.blad .bk-leg{display:grid;gap:1.6mm 4mm;padding:1mm 2mm;align-content:center;height:100%}
+.page.blad .bk-leg div{display:flex;align-items:center;gap:2mm;line-height:1.1}
+.page.blad .bk-leg svg{width:1.7em;height:1.7em;flex:none}.page.blad .bk-leg svg.wide{width:3.4em}
+.page.blad .bb-tekst h4{margin:0;text-align:center;line-height:1.08;padding:2.2mm 1mm;flex:none}
+.page.blad .bb-tekst .t{padding:3mm 4mm 2mm;line-height:1.22;column-gap:6mm;flex:1;min-height:0;overflow:hidden}
+.page.blad .bb-tekst .t p{margin:0 0 .55em;break-inside:avoid}
+.page.blad .bb-tekst .t ul{margin:0 0 .55em;padding-left:1.1em;break-inside:avoid}
+.page.blad .bb-tabel .t{padding:0}
+.page.blad .bk-leeg{display:grid;place-items:center;text-align:center;width:100%;height:100%;border:.4mm dashed #9aa3ad;color:#6b7580;font:4mm/1.25 Nunito,Arial,sans-serif}
+.page.blad .bk-leeg small{font-size:3mm}
+/* bewerken */
+#printView.bw-aan{grid-template-columns:1fr 340px;grid-template-rows:auto 1fr}
+#printView.bw-aan .pv-top{grid-column:1/3}
+#printView.bw-aan .pv-pages{overflow:hidden;justify-content:center;padding:20px}
+.bw-paneel{display:none;background:var(--panel);border-left:1px solid var(--line);overflow:auto}
+#printView.bw-aan .bw-paneel{display:block}
+.bw-sec{padding:14px 16px;border-bottom:1px solid var(--line)}
+.bw-sec h3{margin:0 0 10px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.bw-f{display:flex;flex-direction:column;gap:4px;margin:0 0 10px;flex:1;font-size:12.5px;color:var(--ink-2)}
+.bw-f input,.bw-f select,.bw-f textarea{border:1px solid var(--line);border-radius:7px;padding:6px 8px;font-size:13.5px;background:#fff;color:var(--ink)}
+.bw-f textarea{resize:vertical;line-height:1.35}
+.bw-f input[type=color]{padding:2px;height:34px;width:100%}
+.bw-rij{display:flex;gap:8px;margin:0 0 10px;align-items:flex-start}
+.bw-rij .bw-f{margin:0}
+.bw-paneel .muted{font-size:12px;color:var(--ink-3);margin:0 0 10px;line-height:1.4}
+.bw-paneel .check{display:flex;gap:8px;align-items:center;margin:0 0 8px;font-size:13px}
+.pv-wrap.bw{position:relative}
+.bw .bb{cursor:move;outline:1px dashed rgba(30,102,245,.35);outline-offset:-1px}
+.bw .bb:hover{outline:2px solid rgba(30,102,245,.6)}
+.bw .bb.sel{outline:3px solid #1e66f5;z-index:5}
+.bw .bg-grip{position:absolute;display:none;background:#1e66f5;border:2px solid #fff;z-index:6}
+.bw .bb.sel .bg-grip{display:block}
+.bw .bg-grip[data-g=se]{right:0;bottom:0;width:7mm;height:7mm;cursor:nwse-resize;border-radius:1.5mm 0 0 0}
+.bw .bg-grip[data-g=e]{right:0;top:50%;width:3.5mm;height:12mm;margin-top:-6mm;cursor:ew-resize;border-radius:1mm 0 0 1mm}
+.bw .bg-grip[data-g=s]{bottom:0;left:50%;height:3.5mm;width:12mm;margin-left:-6mm;cursor:ns-resize;border-radius:1mm 1mm 0 0}
+#bwKnop.on{background:var(--green-l);border-color:#bfe2cd;color:var(--green-d);font-weight:700}
+@media print{.bw-paneel{display:none!important}}
