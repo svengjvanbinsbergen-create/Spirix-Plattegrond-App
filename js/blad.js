@@ -293,11 +293,20 @@ const BLAD = (() => {
       if (i === 0){ el.style.marginTop = ofs.y + 'px'; el.style.marginBottom = '0'; }
     });
   }
-  // zet blad w met de linkerbovenhoek op (L, T) op het scherm: marge vóór het blad plus scroll
-  function plaats(w, L, T){
+  // zet blad w met de linkerbovenhoek op (L, T) op het scherm: marge vóór het blad plus scroll.
+  // Schuiven (grens = true) is begrensd op de randen van de inhoud: past alles in beeld, dan blijft het helemaal in beeld; is het
+  // groter, dan schuift het niet verder dan de rand (geen lege ruimte naast of boven de bladen). Zoomen houdt het punt onder de
+  // aanwijzer precies vast en mag daarvoor even buiten die grens komen; schuiven gaat dan alleen terug naar binnen, nooit verder weg.
+  function plaats(w, L, T, grens){
     const box = $('#pvPages'), r = box.getBoundingClientRect(), cs = getComputedStyle(box), ws = bladen();
-    const pl = parseFloat(cs.paddingLeft) || 0, pt = parseFloat(cs.paddingTop) || 0, boven = w.offsetTop - ws[0].offsetTop;
-    let x = L - (r.left + box.clientLeft) - pl, y = T - (r.top + box.clientTop) - pt - boven, sl = 0, st = 0;
+    const pl = parseFloat(cs.paddingLeft) || 0, pt = parseFloat(cs.paddingTop) || 0, pr = parseFloat(cs.paddingRight) || 0, pb = parseFloat(cs.paddingBottom) || 0;
+    const boven = w.offsetTop - ws[0].offsetTop, laatste = ws[ws.length - 1];
+    const bw = w.getBoundingClientRect().width, bh = laatste.offsetTop - ws[0].offsetTop + laatste.getBoundingClientRect().height;   // breedte en hoogte van alle bladen samen
+    const vw = box.clientWidth - pl - pr, vh = box.clientHeight - pt - pb;
+    const q0 = ws[0].getBoundingClientRect(), nuX = q0.left - (r.left + box.clientLeft) - pl, nuY = q0.top - (r.top + box.clientTop) - pt;
+    const binnen = (v, maat, ruimte, nu) => { if (!grens) return v; const lo = Math.min(0, ruimte - maat), hi = Math.max(0, ruimte - maat);
+      return Math.min(Math.max(v, Math.min(lo, nu)), Math.max(hi, nu)); };
+    let x = binnen(L - (r.left + box.clientLeft) - pl, bw, vw, nuX), y = binnen(T - (r.top + box.clientTop) - pt - boven, bh, vh, nuY), sl = 0, st = 0;
     // scroll gaat in hele pixels; het restje blijft in de marge, anders schuift het blad bij elk zoomstapje een fractie weg
     if (x < 0){ sl = Math.ceil(-x); x += sl; } if (y < 0){ st = Math.ceil(-y); y += st; }
     ofs = {x, y}; zetPlek(); box.scrollLeft = sl; box.scrollTop = st;
@@ -320,7 +329,7 @@ const BLAD = (() => {
   }
   // schuiven met dx, dy schermpixels (spatie+slepen, middelste knop, touchpad, een vinger op een tablet)
   function schuifStart(){ const w = bladen()[0]; if (!w) return null; if (zoom == null) zoom = sc; const q = w.getBoundingClientRect(); return {w, L: q.left, T: q.top}; }
-  function zoomPassend(){ zoom = null; ofs = null; renderPrint(); }
+  function zoomPassend(){ zoom = null; ofs = null; renderPrint(); const box = $('#pvPages'); box.scrollLeft = 0; box.scrollTop = 0; }   // terug naar het begin
   function zoomBlok(){
     if (!B.bewerken || !sel || !blok(sel)){ melding('Kies eerst een blok in "Indeling aanpassen"; Shift+2 zoomt daarop.'); return; }
     const b = blok(sel), box = $('#pvPages'), r = box.getBoundingClientRect();
@@ -574,7 +583,7 @@ const BLAD = (() => {
       NAV.menu([['in', 'Inzoomen', 'Ctrl +'], ['uit', 'Uitzoomen', 'Ctrl −'], ['fit', 'Passend maken', 'Ctrl 0'], ['100', '100% (ware grootte)', 'Shift 0'], ['sel', 'Naar gekozen blok', 'Shift 2', !(B.bewerken && sel)],
         null, ['50', '50%'], ['200', '200%'], null, ...NAV.wielItems()], {x: r.left, y: r.bottom + 4}, zoomActie, 'Zoom afdrukblad'); };
     const box = $('#pvPages');
-    const schuifMet = (dx, dy) => { const s0 = schuifStart(); if (s0) plaats(s0.w, s0.L - dx, s0.T - dy); };
+    const schuifMet = (dx, dy) => { const s0 = schuifStart(); if (s0) plaats(s0.w, s0.L - dx, s0.T - dy, true); };
     box.addEventListener('wheel', ev => {
       const nav = typeof NAV !== 'undefined';
       if (ev.ctrlKey || ev.metaKey){ ev.preventDefault(); zetZoom(sc * (nav ? NAV.zoomFactor(ev) : (ev.deltaY > 0 ? 1/1.15 : 1.15)), ev.clientX, ev.clientY); return; }
@@ -597,7 +606,11 @@ const BLAD = (() => {
       if (ev.pointerType === 'touch'){
         vingers.set(ev.pointerId, [ev.clientX, ev.clientY]);
         if (vingers.size === 2){   // tweede vinger: knijpen (een blok dat de eerste vinger pakte, blijft staan)
-          ev.preventDefault(); ev.stopPropagation(); sleep = null; pan = null;
+          ev.preventDefault(); ev.stopPropagation(); pan = null;
+          // de eerste vinger pakte een blok: dat blok terug naar waar het was (wordt het knijpen, dan verschuift er niets)
+          if (sleep){ const b = blok(sleep.id); if (b){ Object.assign(b, sleep.b0); const el = document.querySelector(`#pvPages .bb[data-b="${b.id}"]`);
+            if (el){ el.style.left = b.x + 'mm'; el.style.top = b.y + 'mm'; el.style.width = b.w + 'mm'; el.style.height = b.h + 'mm'; } } }
+          sleep = null;
           const [a, b] = [...vingers.values()], m = [(a[0] + b[0])/2, (a[1] + b[1])/2];
           knijp = {z: sc, d: Math.max(10, Math.hypot(a[0] - b[0], a[1] - b[1])), a: ankerBij(m[0], m[1])}; return; }
         if (vingers.size > 2) { ev.stopPropagation(); return; }
@@ -612,7 +625,7 @@ const BLAD = (() => {
       if (ev.pointerType === 'touch' && vingers.has(ev.pointerId)){ vingers.set(ev.pointerId, [ev.clientX, ev.clientY]);
         if (knijp && vingers.size >= 2){ ev.stopPropagation(); const [a, b] = [...vingers.values()], m = [(a[0] + b[0])/2, (a[1] + b[1])/2];
           zetZoom(knijp.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / knijp.d, m[0], m[1], knijp.a); return; } }
-      if (!pan || ev.pointerId !== pan.id) return; plaats(pan.w, pan.L + (ev.clientX - pan.x), pan.T + (ev.clientY - pan.y));
+      if (!pan || ev.pointerId !== pan.id) return; plaats(pan.w, pan.L + (ev.clientX - pan.x), pan.T + (ev.clientY - pan.y), true);
     }, true);
     const panKlaar = ev => {
       if (ev.pointerType === 'touch'){ vingers.delete(ev.pointerId); if (vingers.size < 2) knijp = null; }

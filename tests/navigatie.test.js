@@ -171,12 +171,24 @@ async function wielSchaal(br, basis){
     ok(dicht(b.z / a.z, 1.15 ** 3, 0.01) && dicht(k0[0], k1[0], 1) && dicht(k0[1], k1[1], 1), `1. schaal ${dsf * 100}%: drie wielklikken zoomen rond de aanwijzer`, { dsf, ratio: b.z / a.z });
     a = b; for (let i = 0; i < 6; i++) await pg.mouse.wheel(2.5, 1.75); b = await staat(pg);
     ok(dicht(b.z, a.z, 1e-9) && b.v.x > a.v.x, `1. schaal ${dsf * 100}%: twee vingers op het touchpad schuiven`);
-    a = b; await pg.mouse.wheel(0, -100); b = await staat(pg);   // binnen 300 ms na de veeg: toch een wielklik
-    ok(dicht(b.z / a.z, 1.15, 0.01), `1. schaal ${dsf * 100}%: een wielklik vlak na een touchpadveeg zoomt toch`, b.z / a.z);
+    await pg.waitForTimeout(200); a = await staat(pg); await pg.mouse.wheel(0, -100); b = await staat(pg);   // losse wielklik na stilte
+    ok(dicht(b.z / a.z, 1.15, 0.01), `1. schaal ${dsf * 100}%: een losse wielklik na een touchpadveeg zoomt`, b.z / a.z);
+    // reeksen met naloop, 16 ms na elkaar: nooit zoomen, ook niet als er een rond getal langskomt
+    const reeks = (dys) => pg.evaluate(([x, y, dys]) => new Promise(res => { let i = 0; const stap = () => { if (i >= dys.length) return setTimeout(res, 200);
+      cv.dispatchEvent(new WheelEvent('wheel', { clientX: x, clientY: y, deltaY: dys[i++], bubbles: true, cancelable: true })); setTimeout(stap, 16); }; stap(); }), [mx - 80, my - 40, dys]);
+    const win = []; for (let v = 141; v > 0.4; v *= 0.93) win.push(+(v / dsf).toFixed(4));
+    a = await staat(pg); await reeks(win); b = await staat(pg);
+    ok(dicht(b.z, a.z, 1e-9) && b.v.y > a.v.y, `1. schaal ${dsf * 100}%: touchpadnaloop van Windows (141 → 0,4) schuift alleen`, { n: win.length });
+    a = b; await reeks([2, 6, 14, 30, 58, 98, 120, 98, 76, 60, 44, 30, 18, 9, 4, 2, 1]); b = await staat(pg);
+    ok(dicht(b.z, a.z, 1e-9) && b.v.y > a.v.y, `1. schaal ${dsf * 100}%: touchpadveeg van de Mac (langs 98 en 120) schuift alleen`);
+    a = b; await reeks([-100 / dsf, -100 / dsf, -100 / dsf]); b = await staat(pg);
+    ok(dicht(b.z / a.z, 1.15 ** 3, 0.01), `1. schaal ${dsf * 100}%: snel draaien aan het wiel (gelijke klikken) zoomt`, b.z / a.z);
+    for (const regels of [1, 5]){ a = await staat(pg); await reeks([-(100 / 3) * regels / dsf]); b = await staat(pg);
+      ok(dicht(b.z / a.z, 1.15, 0.01), `1. schaal ${dsf * 100}%: Windows-muis op ${regels} regel${regels > 1 ? 's' : ''} per klik zoomt`, b.z / a.z); }
     if (dsf === 1){
-      a = b; await pg.mouse.wheel(0, 60); await pg.mouse.wheel(0, 48.5); b = await staat(pg);
+      await pg.waitForTimeout(200); a = await staat(pg); await reeks([60, 48.5, 30]); b = await staat(pg);
       ok(dicht(b.z, a.z, 1e-9) && b.v.y > a.v.y, '1. snelle touchpadveeg die met 60 begint: schuiven, niet zoomen');
-      a = b; for (let i = 0; i < 3; i++) await wiel(pg, mx - 80, my - 40, { deltaY: -4.000244140625 * 3 }); b = await staat(pg);
+      await pg.waitForTimeout(200); a = await staat(pg); await reeks([-4.000244140625 * 3, -4.000244140625 * 3, -4.000244140625 * 3]); b = await staat(pg);
       ok(b.z > a.z * 0.99 && !dicht(b.z, a.z, 1e-9), '1. muiswiel van Chrome op de Mac (stappen van 4,000244) zoomt');
       // instelling: muiswiel schuift
       await pg.click('#zPct'); await pg.click('.navmenu button[data-m="wiel:schuif"]');
@@ -195,6 +207,101 @@ async function wielSchaal(br, basis){
     ok(fout.length === 0, `1. schaal ${dsf * 100}%: geen fouten`, fout);
     await ctx.close();
   }
+}
+
+async function ronde3(pg, ctx, W, H, shot){
+  const doos = (pg, s) => pg.evaluate(s => { const e = document.querySelector(s); if (!e || e.hidden) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width }; }, s);
+  const raakt = (a, b) => a && b && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+  // 3. meldingen: midden boven de kaart, boven de zoomknoppen, nooit over knoppen
+  await pg.evaluate(() => { cur = 0; renderTabs(); fit(); sel = []; render(); NAV.toast('Een wat langere melding om te kijken waar die komt te staan op een klein scherm met de zoomknoppen rechtsonder.', { ms: 8000 }); });
+  let m = await doos(pg, '#navToast'); const zm = await doos(pg, '.zoom'), kaart = await doos(pg, '#cv');
+  const knoppen = await pg.evaluate(() => [...document.querySelectorAll('button, .tab')].filter(b => b.getClientRects().length && !b.closest('#navToast')).map(b => { const r = b.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, n: b.id || b.textContent.trim().slice(0, 20) }; }));
+  const overKnop = knoppen.filter(k => raakt(m, k)).map(k => k.n);
+  ok(m && !raakt(m, zm) && dicht((m.l + m.r) / 2, (kaart.l + kaart.r) / 2, 2) && m.b <= zm.t - 8 && overKnop.length === 0, `3. melding (${W}x${H}): midden boven de kaart, boven de zoomknoppen, over geen enkele knop`, { m, zm, overKnop });
+  await shot('melding-plaats');
+  await pg.evaluate(() => { document.getElementById('navToast').hidden = true; });
+
+  // 4. na Ctrl+Shift+V op een ander gebouwdeel: Ctrl+V legt de kopie verschoven neer, niet onzichtbaar erbovenop
+  await pg.evaluate(() => { sel = ['s1']; render(); }); await pg.keyboard.press('Control+c');
+  await pg.click('.tab[data-i="1"]'); await pg.waitForTimeout(50);
+  await pg.keyboard.press('Control+Shift+v');
+  for (let i = 0; i < 2; i++) await pg.keyboard.press('Control+v');
+  let r = await pg.evaluate(() => P().symbols.filter(s => s.t === 'brandblusser').map(s => [s.x, s.y]));
+  const uniek = new Set(r.map(String)).size;
+  ok(r.length === 3 && uniek === 3 && r[0][0] === 400 && r[1][0] === 440 && r[1][1] === 440 && r[2][0] === 480, '4. Ctrl+V na plakken op dezelfde plek: verschoven, niet onzichtbaar erbovenop', r);
+  await pg.keyboard.press('Control+Shift+v');
+  r = await pg.evaluate(() => ({ n: P().symbols.filter(s => s.t === 'brandblusser').length, t: document.getElementById('navToast').textContent }));
+  ok(r.n === 4, '4. Ctrl+Shift+V blijft precies op de plek plakken (zoals gevraagd)', r);
+  await pg.keyboard.press('Control+z'); await pg.keyboard.press('Control+z'); await pg.keyboard.press('Control+z'); await pg.keyboard.press('Control+z');
+  ok(await pg.evaluate(() => P().symbols.length === 0), '4. Ctrl+Z haalt de plakacties weer weg');
+  await pg.evaluate(() => { cur = 0; renderTabs(); fit(); sel = []; render(); });
+
+  // 6. tablet: werkbalk met kopiëren en plakken, ook op een ander gebouwdeel op dezelfde plek
+  { const lp = await naarScherm(pg, 1500, 950); await pg.touchscreen.tap(lp[0], lp[1]); } await pg.waitForTimeout(50);
+  ok(await pg.evaluate(() => { const e = document.getElementById('aanraakBalk'); return !!e && !e.hidden && e.querySelector('[data-b="kopie"]').disabled; }), '6. tablet: werkbalk staat er; Kopiëren is uit zolang niets geselecteerd is');
+  await pg.evaluate(() => { sel = ['s3']; render(); }); await pg.waitForTimeout(20);
+  await pg.tap('#aanraakBalk [data-b="kopie"]');
+  await pg.click('.tab[data-i="1"]'); await pg.waitForTimeout(50);
+  await pg.tap('#aanraakBalk [data-b="plek"]');
+  r = await pg.evaluate(() => P().symbols.map(s => [s.t, s.x, s.y]));
+  ok(r.length === 1 && r[0][0] === 'ehbo' && r[0][1] === 1200 && r[0][2] === 650, '6. tablet: Kopiëren en "Op dezelfde plek" via de werkbalk', r);
+  await pg.tap('#aanraakBalk [data-b="plak"]');
+  r = await pg.evaluate(() => P().symbols.map(s => [s.x, s.y]));
+  ok(r.length === 2 && r[1][0] !== r[0][0], '6. tablet: Plakken via de werkbalk komt er niet bovenop', r);
+  await pg.tap('#aanraakBalk [data-b="alles"]');
+  ok(await pg.evaluate(() => sel.length >= 2), '6. tablet: Alles selecteren via de werkbalk');
+  await shot('aanraakbalk-selectie');
+  await pg.tap('#aanraakBalk [data-b="del"]');
+  ok(await pg.evaluate(() => P().symbols.length === 0 && P().walls.segs.length === 4), '6. tablet: Verwijderen via de werkbalk (vergrendelde muren blijven)', await pg.evaluate(() => [P().symbols.length, P().walls.segs.length]));
+  await pg.keyboard.press('Control+z');
+  await pg.evaluate(() => { const p = P(); p.symbols = []; cur = 0; renderTabs(); fit(); sel = []; render(); });
+  await pg.tap('#aanraakBalk [data-b="hand"]');
+  ok(await pg.evaluate(() => tool === 'hand' && document.querySelector('#aanraakBalk [data-b="hand"]').getAttribute('aria-pressed') === 'true'), '6. tablet: de knop Schuiven zet de hand aan');
+  await pg.tap('#aanraakBalk [data-b="select"]');
+  ok(await pg.evaluate(() => tool === 'select'), '6. tablet: terug naar Selecteren');
+
+  // 1. afdrukscherm: niet de lege ruimte in schuiven; Ctrl+0 zet alles terug
+  await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap'); await pg.waitForTimeout(50);
+  const blad = () => pg.evaluate(() => { const b = document.getElementById('pvPages'), r = document.querySelector('#pvPages .pv-wrap').getBoundingClientRect(), q = b.getBoundingClientRect();
+    return { x: Math.round(r.left - q.left), y: Math.round(r.top - q.top), b: Math.round(r.bottom - q.top), h: b.clientHeight, sc: BLAD.zoom.schaal }; });
+  for (const indeling of [false, true]){
+    if (indeling){ await pg.click('#bwKnop'); await pg.evaluate(() => document.activeElement.blur()); await pg.waitForTimeout(200); }
+    // in de lijst schuift het muiswiel; in de indeling zoomt het muiswiel, daar schuift het touchpad (geen rond getal)
+    const dy = indeling ? 37.3 : 66.67;
+    const naam = indeling ? 'Indeling aanpassen' : 'lijst';
+    const b0 = await blad(); const c = await pg.evaluate(() => { const r = document.getElementById('pvPages').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    for (let i = 0; i < 10; i++) await wielOp(pg, '#pvPages', c[0], c[1], { deltaY: -dy });
+    let b1 = await blad();
+    ok(dicht(b1.y, b0.y, 1) && dicht(b1.x, b0.x, 1), `1. ${naam}: bovenaan 10× omhoog scrollen schuift het blad niet de lege ruimte in`, { b0, b1 });
+    for (let i = 0; i < 30; i++) await wielOp(pg, '#pvPages', c[0], c[1], { deltaY: dy });
+    b1 = await blad();
+    ok(b1.b >= Math.min(b0.b, b1.h) - 25, `1. ${naam}: ook onderaan stopt het schuiven bij de rand`, { b0, b1 });
+    // ingezoomd: slepen met spatie kan niet voorbij de rand van het blad
+    await pg.evaluate(() => BLAD.zoom.zet(2)); await pg.waitForTimeout(30);
+    await pg.mouse.move(c[0], c[1]); await pg.keyboard.down('Space'); await pg.mouse.down(); await pg.mouse.move(c[0] + 3000, c[1] + 3000, { steps: 6 }); await pg.mouse.up(); await pg.keyboard.up('Space');
+    b1 = await blad();
+    ok(b1.x <= 30 && b1.y <= 30 && b1.x >= 0 && b1.y >= 0, `1. ${naam}: ingezoomd slepen stopt bij de linkerbovenhoek van het blad`, b1);
+    await pg.keyboard.press('Control+0'); await pg.waitForTimeout(30);
+    b1 = await blad();
+    ok(dicht(b1.y, b0.y, 1) && dicht(b1.x, b0.x, 1) && dicht(b1.sc, b0.sc, 1e-6), `1. ${naam}: Ctrl+0 zet zoom en plek terug`, { b0, b1 });
+  }
+  // 5. tablet, indeling: een knijpbeweging die op een blok begint, laat het blok staan
+  const cdp = await ctx.newCDPSession(pg);
+  const blokId = await pg.evaluate(() => BLAD.sjabloon(false).blokken.find(x => x.type === 'legenda').id);
+  const voor = await pg.evaluate(id => { const b = BLAD.sjabloon(false).blokken.find(x => x.id === id); return { x: b.x, y: b.y, u: undoStack.length }; }, blokId);
+  const bb = await pg.locator(`#pvPages .bb[data-b="${blokId}"]`).boundingBox();
+  const f1 = { x: bb.x + 10, y: bb.y + 10, id: 1 };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [f1] });
+  for (let i = 1; i <= 3; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...f1, x: f1.x + 8 * i, y: f1.y + 5 * i }] });
+  const tussen = await pg.evaluate(id => { const b = BLAD.sjabloon(false).blokken.find(x => x.id === id); return { x: b.x, y: b.y }; }, blokId);
+  const f1b = { ...f1, x: f1.x + 24, y: f1.y + 15 };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [f1b, { x: f1b.x + 120, y: f1b.y + 40, id: 2 }] });
+  for (let i = 1; i <= 5; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...f1b, x: f1b.x - 10 * i }, { x: f1b.x + 120 + 10 * i, y: f1b.y + 40, id: 2 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const na = await pg.evaluate(id => { const b = BLAD.sjabloon(false).blokken.find(x => x.id === id); return { x: b.x, y: b.y, u: undoStack.length, sc: BLAD.zoom.schaal }; }, blokId);
+  ok((tussen.x !== voor.x || tussen.y !== voor.y) && na.x === voor.x && na.y === voor.y && na.u === voor.u, '5. tablet, indeling: knijpen dat op een blok begint zet het blok terug (geen stap in Ongedaan maken)', { voor, tussen, na });
+  await shot('indeling-na-knijpen');
+  await pg.click('#bwKnop'); await pg.click('#pvBack');
 }
 
 async function scenario(br, basis, W, H, shots){
@@ -316,9 +423,17 @@ async function scenario(br, basis, W, H, shots){
   // tablet: met een vinger slepen verschuift nog steeds (geen selectiekader)
   { const cdp = await ctx.newCDPSession(pg); a = await staat(pg);
     const t = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const t1 = await naarScherm(pg, 350, 350), t2 = await naarScherm(pg, 650, 450);
+    await t('touchStart', t1[0], t1[1]); for (let i = 1; i <= 4; i++) await t('touchMove', t1[0] + (t2[0] - t1[0]) * i / 4, t1[1] + (t2[1] - t1[1]) * i / 4); await t('touchEnd');
+    b = await staat(pg);
+    ok(dicht(b.v.x, a.v.x, 1e-9) && JSON.stringify(b.sel.slice().sort()) === '["s1","s2"]', '6. tablet, Selecteren: een vinger trekt een selectiekader', [a.v, b.v, b.sel]);
+    ok(await pg.evaluate(() => { const e = document.getElementById('aanraakBalk'); return !!e && !e.hidden; }), '6. tablet: de werkbalk voor selecteren en kopiëren staat in beeld');
+    await shot('aanraakbalk');
+    await pg.evaluate(() => setTool('hand')); a = await staat(pg);
     await t('touchStart', mx, my); for (let i = 1; i <= 4; i++) await t('touchMove', mx + 20 * i, my + 10 * i); await t('touchEnd');
     b = await staat(pg);
-    ok(b.v.x < a.v.x && b.v.y < a.v.y && b.sel.length === 0, 'met een vinger slepen (tablet) verschuift de kaart', [a.v, b.v, b.sel]); }
+    ok(b.v.x < a.v.x && b.v.y < a.v.y, '6. tablet, Schuiven: een vinger schuift de kaart', [a.v, b.v]);
+    await pg.evaluate(() => { setTool('select'); sel = ['s1']; render(); }); }
   // muren op slot: klik op een muur meldt dat nog steeds
   const mw = await naarScherm(pg, 800, 800);
   await pg.mouse.click(mw[0], mw[1]);
@@ -474,6 +589,9 @@ async function scenario(br, basis, W, H, shots){
 
   console.log(`== ${W}x${H}: ronde 2`);
   await ronde2(pg, ctx, W, H, shot, pagefouten);
+
+  console.log(`== ${W}x${H}: ronde 3`);
+  await ronde3(pg, ctx, W, H, shot);
 
   console.log(`== ${W}x${H}: twee tabbladen`);
   await pg.evaluate(() => { cur = 0; renderTabs(); fit(); sel = ['s3']; render(); });

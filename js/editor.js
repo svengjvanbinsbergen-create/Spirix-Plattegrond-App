@@ -670,8 +670,9 @@ cv.addEventListener('pointerdown', ev => {
     render(); return;
   }
   let onWall=false; if (!wallEdit && bkOn() && tool==='select' && P().walls){ const q=toMapF(ev), w=P().walls, s0=nearestSeg(w,q[0],q[1],40*kpx()), N=nmap(w); onWall=!!(s0 && distSeg(q, N.get(s0.a), N.get(s0.b)) <= tEff(s0.t)/2+3*kpx()); }
-  // slepen op een lege plek = selectiekader, zoals in Figma en tldraw; met Shift komt het bij de selectie (met een vinger op een tablet: nog steeds schuiven)
-  if (tool==='select' && ev.pointerType!=='touch'){ const q=toMapF(ev); if (!ev.shiftKey && sel.length){ sel=[]; render(); }
+  // slepen op een lege plek = selectiekader, zoals in Figma en tldraw (ook met een vinger op een tablet); met Shift komt het bij de selectie.
+  // Schuiven: gereedschap Schuiven (H), spatie, middelste muisknop of twee vingers.
+  if (tool==='select'){ const q=toMapF(ev); if (!ev.shiftKey && sel.length){ sel=[]; render(); }
     drag={k:'box', x0:q[0], y0:q[1], x1:q[0], y1:q[1], base:ev.shiftKey ? sel.slice() : [], onWall, sx:ev.clientX, sy:ev.clientY}; return; }
   sel=[]; render();
   drag={k:'pan', sx:ev.clientX, sy:ev.clientY, v:{...view[P().id]}, onWall}; cv.classList.add('pan');
@@ -873,7 +874,7 @@ function setTool(t){
   if (!t.startsWith('obj:')) objGhost=null;
   if (t!=='wall'){ wdraft=null; whover=null; } else if (tool!=='wall') sel=[];
   if (t==='wall' || t.startsWith('open:') || t.startsWith('obj:')){ const b=$('#buildSec'); if (b && !b.open) b.open=true; }
-  tool=t; cv.classList.toggle('hand', t==='hand'); cv.classList.toggle('place', t.startsWith('place:') || t.startsWith('open:') || t.startsWith('obj:')); cv.classList.toggle('draw', ['route','atex','wis','inzet','text','loc','wall'].includes(t) || t.startsWith('zone:'));
+  tool=t; if (typeof NAV!=='undefined') setTimeout(NAV.balk, 0); cv.classList.toggle('hand', t==='hand'); cv.classList.toggle('place', t.startsWith('place:') || t.startsWith('open:') || t.startsWith('obj:')); cv.classList.toggle('draw', ['route','atex','wis','inzet','text','loc','wall'].includes(t) || t.startsWith('zone:'));
   renderTools(); renderPalette(); updateHint(); renderCanvas(); renderProps(); renderChips();
 }
 function updateHint(){
@@ -1121,7 +1122,7 @@ function bindProps(){
     rd.readAsDataURL(f);
   });
 }
-function render(){ renderCanvas(); renderProps(); updateHint(); updateSaveState(); }
+function render(){ renderCanvas(); renderProps(); updateHint(); updateSaveState(); if (typeof NAV!=='undefined') NAV.balk(); }
 
 /* =====================================================================
    MUREN – tekenen, selecteren, verslepen.  Datamodel per gebouwdeel:

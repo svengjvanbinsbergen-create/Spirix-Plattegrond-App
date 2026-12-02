@@ -116,14 +116,15 @@ function zoomBy(f){ const v=view[P().id]; const cx=v.x+v.w/2, cy=v.y+v.h/2; v.w*
     ("""function applyView(){ const v=view[P().id]; cv.setAttribute('viewBox',`${v.x} ${v.y} ${v.w} ${v.h}`); wallOnView(); }""",
      """function applyView(){ const v=view[P().id]; cv.setAttribute('viewBox',`${v.x} ${v.y} ${v.w} ${v.h}`); wallOnView(); if (typeof NAV!=='undefined') NAV.toonZoom(); }"""),
     #    c. Slepen op een lege plek = selectiekader (met Shift erbij); verschuiven gaat met spatie+slepen, de middelste muisknop
-    #       of twee vingers op het touchpad. In Bekijken, en met een vinger op een tablet, verschuift slepen nog steeds de kaart.
+    #       of twee vingers op het touchpad of de tablet. In Bekijken verschuift slepen nog steeds de kaart.
     ("""  if (ev.shiftKey && tool==='select'){ const q=toMapF(ev); drag={k:'box', x0:q[0], y0:q[1], x1:q[0], y1:q[1], base:sel.slice()}; return; }   // Shift+slepen op een lege plek = selectiekader
   sel=[]; render();
   let onWall=false; if (!wallEdit && bkOn() && tool==='select' && P().walls){ const q=toMapF(ev), w=P().walls, s0=nearestSeg(w,q[0],q[1],40*kpx()), N=nmap(w); onWall=!!(s0 && distSeg(q, N.get(s0.a), N.get(s0.b)) <= tEff(s0.t)/2+3*kpx()); }
   drag={k:'pan', sx:ev.clientX, sy:ev.clientY, v:{...view[P().id]}, onWall}; cv.classList.add('pan');""",
      """  let onWall=false; if (!wallEdit && bkOn() && tool==='select' && P().walls){ const q=toMapF(ev), w=P().walls, s0=nearestSeg(w,q[0],q[1],40*kpx()), N=nmap(w); onWall=!!(s0 && distSeg(q, N.get(s0.a), N.get(s0.b)) <= tEff(s0.t)/2+3*kpx()); }
-  // slepen op een lege plek = selectiekader, zoals in Figma en tldraw; met Shift komt het bij de selectie (met een vinger op een tablet: nog steeds schuiven)
-  if (tool==='select' && ev.pointerType!=='touch'){ const q=toMapF(ev); if (!ev.shiftKey && sel.length){ sel=[]; render(); }
+  // slepen op een lege plek = selectiekader, zoals in Figma en tldraw (ook met een vinger op een tablet); met Shift komt het bij de selectie.
+  // Schuiven: gereedschap Schuiven (H), spatie, middelste muisknop of twee vingers.
+  if (tool==='select'){ const q=toMapF(ev); if (!ev.shiftKey && sel.length){ sel=[]; render(); }
     drag={k:'box', x0:q[0], y0:q[1], x1:q[0], y1:q[1], base:ev.shiftKey ? sel.slice() : [], onWall, sx:ev.clientX, sy:ev.clientY}; return; }
   sel=[]; render();
   drag={k:'pan', sx:ev.clientX, sy:ev.clientY, v:{...view[P().id]}, onWall}; cv.classList.add('pan');"""),
@@ -188,6 +189,12 @@ function redo(){ if(!redoStack.length) return; const voor=snapshot(); undoStack.
 /* ---------------- start ---------------- */"""),
     ("""  else if (hm==='ontr' || hm==='cal') setMode(hm); else showHome(); }""",
      """  else if (hm==='ontr' || hm==='cal') setMode(hm); else if (!standTerug()) showHome(); }"""),
+
+    # 9. Ronde 3: na elke weergave de werkbalk voor aanraakschermen bijwerken (js/navigatie.js)
+    ("""function render(){ renderCanvas(); renderProps(); updateHint(); updateSaveState(); }""",
+     """function render(){ renderCanvas(); renderProps(); updateHint(); updateSaveState(); if (typeof NAV!=='undefined') NAV.balk(); }"""),
+    ("""  tool=t; cv.classList.toggle('hand', t==='hand');""",
+     """  tool=t; if (typeof NAV!=='undefined') setTimeout(NAV.balk, 0); cv.classList.toggle('hand', t==='hand');"""),
 ]
 
 

@@ -392,3 +392,14 @@ a.btn{text-decoration:none;color:inherit}
 .banner.info .bn-t{flex:1;min-width:0}
 .banner.info .btn{flex:none;line-height:1}
 #draftBanner:not([hidden]) ~ .banner.info,.banner.off:not([hidden]) ~ .banner.info{top:62px}
+/* aanraakschermen: werkbalk linksboven op de kaart (js/navigatie.js) */
+.aanraak-balk{position:absolute;left:12px;top:10px;z-index:5;display:flex;flex-wrap:wrap;align-items:stretch;gap:3px;max-width:calc(100% - 250px);min-width:120px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.aanraak-balk[hidden]{display:none}
+.aanraak-balk button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:44px;min-height:44px;padding:4px 5px;border-radius:7px;font-size:10.5px;line-height:1.1;color:var(--ink);text-align:center;max-width:72px}
+.aanraak-balk button svg{width:20px;height:20px}
+.aanraak-balk button[aria-pressed=true]{background:var(--green-l);color:var(--green-d);font-weight:600}
+.aanraak-balk button:disabled{opacity:.35;cursor:default}
+.aanraak-balk button:focus-visible{outline:2px solid var(--green);outline-offset:1px}
+.aanraak-balk .sep{width:1px;background:var(--line);margin:4px 2px}
+.banner:not([hidden]) ~ .aanraak-balk{top:66px}
+@media print{.aanraak-balk{display:none!important}}
