@@ -19,6 +19,7 @@ async function startServer(){
   const poort = await vrijePoort();
   const pr = spawn('python3', ['-m', 'http.server', String(poort), '--bind', '127.0.0.1'], { cwd: MAP, stdio: 'ignore' });
   for (let i = 0; i < 50; i++){ try { await new Promise((res, rej) => net.connect(poort, '127.0.0.1').on('connect', function(){ this.end(); res(); }).on('error', rej)); break; } catch(e){ await new Promise(r => setTimeout(r, 100)); } }
+  return { basis: `http://127.0.0.1:${poort}`, stop(){ pr.kill(); } };
 }
 const dicht = (a, b, tol = 0.6) => Math.abs(a - b) <= tol;
 
@@ -29,6 +30,7 @@ async function scenario(br, basis, W, H, shots, touch){
   const shot = async naam => { if (shots) await pg.screenshot({ path: path.join(shots, `inlezen-${naam}-${W}x${H}.png`) }); };
   await pg.goto(basis + '/index.html'); await pg.waitForFunction(() => typeof Inlezen !== 'undefined');
   console.log(`== ${W}x${H}: inlezen`);
+  ok(await pg.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 600; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 800, 600); x.strokeRect(100, 100, 600, 400); return Herkennen.papier(c) === null; }), 'een scan (papier vult het beeld): geen hoeken gezocht, de hoeken van het beeld blijven');
   // een scheef gefotografeerde plattegrond: wit papier met lijnen op een donkere tafel
   await pg.evaluate(() => new Promise(res => {
     const c = document.createElement('canvas'); c.width = 1600; c.height = 1100; const x = c.getContext('2d');
@@ -43,6 +45,21 @@ async function scenario(br, basis, W, H, shots, touch){
   // schermpunt van een beeldpunt
   const scherm = (x, y) => pg.evaluate(([x, y]) => { const r = document.getElementById('wCanvas').getBoundingClientRect(), T = Inlezen.toestand().T; return [r.left + T.ox + x * T.s, r.top + T.oy + y * T.s, T.s]; }, [x, y]);
   let s = await st(); ok(s.stap === 'recht' && s.hoeken.length === 4, 'stap 2: vier hoekpunten');
+  // de hoeken van het papier zijn al gezocht (foto op een donkere tafel); "Hele afbeelding" zet ze op de hoeken van het beeld
+  const papier = [[220, 160], [1420, 120], [1500, 980], [160, 1000]];
+  ok(s.hoeken.every((h, i) => Math.hypot(h[0] - papier[i][0], h[1] - papier[i][1]) < 16) && /hoeken van het papier zijn gezocht/.test(await pg.textContent('#wPaneel')), 'foto: de hoeken van het papier worden vanzelf gevonden', s.hoeken.map(h => h.map(Math.round)));
+  ok(await pg.evaluate(() => { const d = document.getElementById('iRechts').getBoundingClientRect(), p = document.getElementById('wPaneel').getBoundingClientRect(); return d.bottom <= p.bottom && d.bottom <= innerHeight && d.width > 0; }), 'knoppen (ook Draaien) in beeld zonder scrollen');
+  ok(await pg.evaluate(() => document.getElementById('wCanvas').clientHeight) >= (W <= 820 ? 434 : 500), 'genoeg ruimte voor de plattegrond', await pg.evaluate(() => document.getElementById('wCanvas').clientHeight));
+  if (touch){
+    // vinger: het glas staat aan de andere kant van het midden, niet onder de hand
+    const v = await pg.evaluate(() => { const c = document.getElementById('wCanvas'), r = c.getBoundingClientRect(), t = Inlezen.toestand(), h = t.hoeken[0], x = r.left + t.T.ox + h[0] * t.T.s, y = r.top + t.T.oy + h[1] * t.T.s;
+      const e = (type, dx, dy) => c.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId: 7, isPrimary: true, clientX: x + dx, clientY: y + dy, bubbles: true }));
+      e('pointerdown', 0, 0); e('pointermove', 5, 5); const u = Inlezen.toestand(); e('pointerup', 5, 5); return { vx: x - r.left, vy: y - r.top, l: u.loepScherm, bw: r.width, bh: r.height }; });
+    ok(v.l && (v.vx < v.bw / 2) === (v.l[0] > v.bw / 2) && (v.vy < v.bh / 2) === (v.l[1] > v.bh / 2), 'vinger: vergrootglas aan de andere kant van het midden van het beeld', v);
+    await shot('vinger-vergrootglas');
+  }
+  await pg.click('#iHeel'); s = await st();
+  ok(dicht(s.hoeken[2][0], 1600) && dicht(s.hoeken[2][1], 1100), 'Hele afbeelding: de hoeken van het beeld');
 
   // hoek 1 slepen naar de hoek van het papier: vergrootglas tijdens het slepen, weg na loslaten
   let p = await scherm(0, 0), doel = await scherm(220, 160);

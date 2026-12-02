@@ -139,3 +139,7 @@ dialog::backdrop{background:rgba(20,26,34,.45)}
 .lijst.alslijst .groep{margin:8px 0 -2px}
 .pbeeld img:not([src]){visibility:hidden}
 .gknop .gnaam.zonder{font-style:italic;color:var(--soft)}
+/* inlezen: korte uitleg die openklapt (op een telefoon dicht, zodat de knoppen en de plattegrond in beeld blijven) */
+.uitleg{margin:4px 0 8px}.uitleg summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--soft);margin-bottom:6px}
+.uitleg p.s{margin:0 0 8px}
+@media (max-width:820px){.wpaneel{padding:14px 16px}.wpaneel h2{margin-bottom:6px;font-size:19px}.wpaneel p{margin-bottom:8px;font-size:14px;line-height:1.4}.wpaneel .rij{gap:8px}.wpaneel .rij .btn{min-height:40px;padding:6px 10px;font-size:14px}}

@@ -65,9 +65,15 @@ const Inlezen = (() => {
   const LOEP = 66;
   function vergrootglas(ctx, im, px, py, bw, bh){
     const sx = T.ox + px*T.s, sy = T.oy + py*T.s, r = LOEP, k = Math.min(8, Math.max(T.s * 4, 0.5));
-    let cx = Math.max(r + 6, Math.min(bw - r - 6, sx)), cy = sy - r - 44;
-    if (cy < r + 6) cy = sy + r + 44;   // te dicht bij de bovenkant: eronder
-    if (cy > bh - r - 6){ cy = Math.max(r + 6, sy); cx = sx > bw/2 ? sx - r - 44 : sx + r + 44; }   // geen ruimte boven of onder: ernaast
+    let cx, cy;
+    if (W.vinger){
+      // vinger: aan de andere kant van het midden van het beeld (daar zit je hand niet), zoals CamScanner
+      cx = sx < bw/2 ? bw - r - 12 : r + 12; cy = sy < bh/2 ? bh - r - 12 : r + 12;
+    } else {
+      cx = Math.max(r + 6, Math.min(bw - r - 6, sx)); cy = sy - r - 44;
+      if (cy < r + 6) cy = sy + r + 44;   // te dicht bij de bovenkant: eronder
+      if (cy > bh - r - 6){ cy = Math.max(r + 6, sy); cx = sx > bw/2 ? sx - r - 44 : sx + r + 44; }   // geen ruimte boven of onder: ernaast
+    }
     W.loepScherm = [cx, cy];
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.closePath(); ctx.fillStyle = '#E9E4DC'; ctx.fill(); ctx.clip();
     ctx.translate(cx, cy); ctx.scale(k, k); ctx.translate(-px, -py);
@@ -103,7 +109,7 @@ const Inlezen = (() => {
     c.setAttribute('aria-label', 'Plattegrond. Rechtzetten: toets 1 tot 4 kiest een hoek, pijltjes verschuiven hem (Shift = 10 keer zo ver). Schaal: pijltjes verschuiven het gekozen punt.');
     c.onpointerdown = ev => {
       if (!W || !huidigBeeld()) return;
-      const q = naarBeeld(ev), straal = (ev.pointerType === 'touch' ? 34 : 22) / T.s;
+      const q = naarBeeld(ev), straal = (ev.pointerType === 'touch' ? 34 : 22) / T.s; W.vinger = ev.pointerType === 'touch';
       const dichtst = l => { let best = -1, bd = straal; l.forEach((h, i) => { const d = Math.hypot(h[0]-q[0], h[1]-q[1]); if (d < bd){ bd = d; best = i; } }); return best; };
       if (W.stap === 'recht'){
         const h = W.hoeken, i = dichtst(h), m = dichtst(h.map((a, j) => { const b = h[(j + 1) % 4]; return [(a[0] + b[0])/2, (a[1] + b[1])/2]; }));
@@ -143,6 +149,7 @@ const Inlezen = (() => {
     // toetsenbord: 1–4 kiest een hoek, pijltjes verschuiven het gekozen punt (1 schermpixel, Shift 10); het glas toont waar
     c.onkeydown = ev => {
       if (!W || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      W.vinger = false;
       if (W.stap === 'recht' && /^[1-4]$/.test(ev.key)){ ev.preventDefault(); W.actief = +ev.key - 1; W.loep = W.hoeken[W.actief].slice(); teken(); loepStraks(); return; }
       const d = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[ev.key]; if (!d) return;
       const l = W.stap === 'recht' ? W.hoeken : W.stap === 'schaal' ? W.schaalPts : null; if (!l || !l.length) return;
@@ -160,6 +167,7 @@ const Inlezen = (() => {
   }
 
   /* ---------- bestanden laden ---------- */
+  function bezigKort(tekst){ bezig(true, tekst); setTimeout(() => bezig(false), 2600); }
   function bezig(aan, tekst){ const b = $('#wBezig'); b.hidden = !aan; if (tekst) b.textContent = tekst; }
   async function canvasUitBeeld(file){
     const url = URL.createObjectURL(file);
@@ -198,7 +206,7 @@ const Inlezen = (() => {
       } else { W.fout = 'Dit bestandstype ken ik niet. Kies een foto (JPG, PNG), een PDF of een DXF.'; }
     } catch(e){ console.warn(e); W.fout = naam.endsWith('.heic') ? 'Deze foto (HEIC) kan je browser niet openen. Kies op je iPhone bij het delen "Meest compatibel", of maak een schermafbeelding.' : 'Het bestand kon niet worden gelezen: ' + (e.message || e); }
     bezig(false);
-    if (W.bron){ resetHoeken(); W.bestandNaam = file.name; }
+    if (W.bron){ resetHoeken(); W.bestandNaam = file.name; if (W.soort === 'beeld') zoekPapier(); }
     paneel(); teken();
   }
   function leeg(bm, dm){
@@ -207,6 +215,8 @@ const Inlezen = (() => {
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     W.bron = c; W.mPerPx = 1/f; W.soort = 'leeg'; W.fout = ''; resetHoeken();
   }
+  // een foto: de hoeken van het papier alvast zoeken (zoals CamScanner); lukt dat niet, dan de hoeken van het beeld
+  function zoekPapier(){ W.gevonden = false; try { const h = Herkennen.papier(W.bron); if (h && bol(h)){ W.hoeken = h; W.gevonden = true; } } catch(e){ console.warn(e); } }
   function resetHoeken(){ const b = W.bron; W.hoeken = [[0, 0], [b.width, 0], [b.width, b.height], [0, b.height]]; }
   const isHeel = () => { const b = W.bron, h = W.hoeken; return h.every((q, i) => Math.hypot(q[0] - [0, b.width, b.width, 0][i], q[1] - [0, 0, b.height, b.height][i]) < 2); };
 
@@ -235,13 +245,14 @@ const Inlezen = (() => {
           <button class="btn" id="iLeeg" type="button">Lege plattegrond maken</button></details>`;
     }
     else if (W.stap === 'recht'){
+      // kort, met de knoppen bovenaan (ook op een telefoon zonder scrollen); de rest van de uitleg klapt open
       h = `<h2>2. Rechtzetten</h2>
-        <p>Sleep de vier bolletjes naar de hoeken van de plattegrond (1 = linksboven, dan met de klok mee). De app trekt hem recht, ook als de foto scheef is genomen.</p>
-        <p class="s">Is het al een rechte scan of PDF? Laat de bolletjes in de hoeken staan, of zet ze strak om de tekening om de randen weg te snijden.</p>
-        <p class="s">Tijdens het slepen toont een vergrootglas het punt precies. Met de streepjes midden op een rand schuif je die hele rand. Toetsenbord: klik op de plattegrond, dan 1–4 en de pijltjes.</p>
+        <p>${W.gevonden ? 'De hoeken van het papier zijn gezocht. Kloppen ze niet? Sleep de bolletjes naar de hoeken van de plattegrond.' : 'Sleep de vier bolletjes naar de hoeken van de plattegrond (1 = linksboven, met de klok mee).'}</p>
         ${W.fout ? `<p class="melding fout" role="alert">${esc(W.fout)}</p>` : ''}
-        <div class="rij"><button class="btn" id="iHeel" type="button">Hele afbeelding</button></div>
-        <div class="rij"><button class="btn" id="iLinks" type="button" title="Linksom draaien">↺ Draaien</button><button class="btn" id="iRechts" type="button" title="Rechtsom draaien">↻ Draaien</button></div>`;
+        <div class="rij"><button class="btn" id="iHeel" type="button">Hele afbeelding</button>${W.soort === 'beeld' ? '<button class="btn" id="iZoek" type="button">Hoeken zoeken</button>' : ''}<button class="btn" id="iLinks" type="button" title="Linksom draaien" aria-label="Linksom draaien">↺</button><button class="btn" id="iRechts" type="button" title="Rechtsom draaien" aria-label="Rechtsom draaien">↻</button></div>
+        <details class="uitleg"${innerWidth > 820 ? ' open' : ''}><summary>Uitleg</summary>
+          <p class="s">De app trekt de plattegrond recht, ook als de foto scheef is genomen. Is het al een rechte scan of PDF? Laat de bolletjes in de hoeken staan, of zet ze strak om de tekening om de randen weg te snijden.</p>
+          <p class="s">Tijdens het slepen toont een vergrootglas het punt precies. Met de streepjes midden op een rand schuif je die hele rand. Toetsenbord: klik op de plattegrond, dan 1–4 en de pijltjes.</p></details>`;
     }
     else if (W.stap === 'schoon'){
       h = `<h2>3. Opschonen</h2>
@@ -256,7 +267,7 @@ const Inlezen = (() => {
       const huidig = W.mPerPx ? `Nu: 1 meter = ${(1/W.mPerPx).toFixed(1).replace('.', ',')} pixels${W.soort === 'dxf' && W.dxfInfo.eenheidBekend ? ' (uit de DXF)' : ''}.` : 'Nog geen schaal. De app schat de maten tot je er een opgeeft.';
       h = `<h2>4. Schaal</h2>
         <p>Klik op het begin en het eind van een muur (of maatlijn) waarvan je de lengte weet, en vul de lengte in. Dan kloppen alle maten.</p>
-        <p class="s">Een punt kun je daarna verslepen; het vergrootglas toont waar het precies staat. De lijn kleeft recht als hij bijna horizontaal of verticaal is (met Shift altijd).</p>
+        <details class="uitleg"${innerWidth > 820 ? ' open' : ''}><summary>Uitleg</summary><p class="s">Een punt kun je daarna verslepen; het vergrootglas toont waar het precies staat. De lijn kleeft recht als hij bijna horizontaal of verticaal is (met Shift altijd).</p></details>
         <p class="s">${huidig}</p>
         ${pts.length === 2 ? `<label class="veld"><span>Lengte van deze lijn (meter)</span><input id="iMeter" inputmode="decimal" placeholder="bijv. 12,5" value="${W.schaalM || ''}" aria-describedby="iMeterFout"></label>
           <p class="melding fout" id="iMeterFout" role="alert" hidden></p>
@@ -288,9 +299,10 @@ const Inlezen = (() => {
     on('iBestand', 'onchange', e => e.target.files[0] && laadBestand(e.target.files[0]));
     on('iPagina', 'onchange', async e => { bezig(true, 'Pagina laden…'); W.pdfNr = +e.target.value; W.bron = await pdfPagina(W.pdf, W.pdfNr); resetHoeken(); bezig(false); teken(); });
     on('iLeeg', 'onclick', () => { leeg(parseFloat($('#iBm').value) || 40, parseFloat($('#iDm').value) || 25); W.bestandNaam = `Lege plattegrond van ${$('#iBm').value} × ${$('#iDm').value} m`; paneel(); teken(); });
-    on('iHeel', 'onclick', () => { resetHoeken(); W.fout = ''; paneel(); teken(); });
-    on('iLinks', 'onclick', () => { W.bron = Herkennen.draai90(W.bron, false); resetHoeken(); teken(); });
-    on('iRechts', 'onclick', () => { W.bron = Herkennen.draai90(W.bron, true); resetHoeken(); teken(); });
+    on('iHeel', 'onclick', () => { resetHoeken(); W.gevonden = false; W.fout = ''; paneel(); teken(); });
+    on('iZoek', 'onclick', () => { zoekPapier(); W.fout = ''; paneel(); teken(); if (!W.gevonden) bezigKort('Geen duidelijk vel papier gevonden: sleep de bolletjes zelf.'); });
+    on('iLinks', 'onclick', () => { W.bron = Herkennen.draai90(W.bron, false); resetHoeken(); zoekPapier(); paneel(); teken(); });
+    on('iRechts', 'onclick', () => { W.bron = Herkennen.draai90(W.bron, true); resetHoeken(); zoekPapier(); paneel(); teken(); });
     let tm = null; const opnieuwSchoon = () => { clearTimeout(tm); tm = setTimeout(() => { maakSchoon(); teken(); }, 120); };
     on('iLicht', 'oninput', e => { W.opt.licht = +e.target.value; opnieuwSchoon(); });
     on('iZw', 'onchange', e => { W.opt.zw = e.target.checked; maakSchoon(); paneel(); teken(); });

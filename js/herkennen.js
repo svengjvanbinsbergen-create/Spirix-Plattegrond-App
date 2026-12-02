@@ -267,5 +267,36 @@ const Herkennen = (() => {
     return {nodes: g.nodes.filter(n => used.has(n.id)), segs, openings: g.openings.filter(o => ids.has(o.seg))};
   }
 
-  return {homografie, rechtzetten, opschonen, draai90, muren, otsu};
+  /* ---------- de hoeken van het papier vinden (voor een foto) ----------
+     Verkleind beeld, drempel (Otsu): het papier is het lichte deel. Alle grote lichte vlakken samen (de lijnen van de tekening
+     knippen het papier soms in stukken), en daarvan de uiterste punten links-boven, rechts-boven, rechts-onder en links-onder.
+     Geeft null als het niet overtuigt (geen duidelijk papier, of het papier vult al het hele beeld, zoals bij een scan). */
+  function papier(bron){
+    const f = Math.min(1, 320 / Math.max(bron.width, bron.height)), w = Math.max(8, Math.round(bron.width * f)), h = Math.max(8, Math.round(bron.height * f));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(bron, 0, 0, w, h);
+    const n = w * h, g = grijs(x.getImageData(0, 0, w, h).data, n), t = otsu(g), licht = new Uint8Array(n);
+    let aantalLicht = 0; for (let i = 0; i < n; i++) if (g[i] > t){ licht[i] = 1; aantalLicht++; }
+    if (aantalLicht < n * 0.15 || aantalLicht > n * 0.92) return null;
+    // vlakken (4-buren); alleen vlakken van minstens 1% tellen
+    const lab = new Int32Array(n), stapel = new Int32Array(n), groot = []; let nr = 0;
+    for (let i = 0; i < n; i++){ if (!licht[i] || lab[i]) continue; nr++; let sp = 0, cnt = 0; stapel[sp++] = i; lab[i] = nr;
+      while (sp){ const k = stapel[--sp]; cnt++; const kx = k % w;
+        for (const m of [kx > 0 ? k - 1 : -1, kx < w - 1 ? k + 1 : -1, k - w, k + w]) if (m >= 0 && m < n && licht[m] && !lab[m]){ lab[m] = nr; stapel[sp++] = m; } }
+      if (cnt >= n * 0.01) groot.push(nr); }
+    if (!groot.length) return null;
+    const mag = new Uint8Array(nr + 1); groot.forEach(k => { mag[k] = 1; });
+    let tl = [0, 0, Infinity], tr = [0, 0, -Infinity], br = [0, 0, -Infinity], bl = [0, 0, Infinity], opp = 0;
+    for (let i = 0; i < n; i++){ if (!mag[lab[i]]) continue; opp++; const px = i % w, py = (i / w) | 0;
+      if (px + py < tl[2]) tl = [px, py, px + py]; if (px - py > tr[2]) tr = [px, py, px - py];
+      if (px + py > br[2]) br = [px, py, px + py]; if (px - py < bl[2]) bl = [px, py, px - py]; }
+    // het vlak moet het grootste deel van de gevonden vierhoek vullen (anders is het geen vel papier)
+    const q = [tl, tr, br, bl], vlak = Math.abs(q.reduce((a, p, i) => { const r = q[(i + 1) % 4]; return a + p[0] * r[1] - r[0] * p[1]; }, 0)) / 2;
+    if (vlak < n * 0.15 || opp < vlak * 0.8) return null;
+    const terug = 1 / f, rand = (v, m) => Math.max(0, Math.min(m, v));
+    // een halve pixel naar buiten (de rand van het verkleinde beeld)
+    const uit = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+    return q.map((p, i) => [rand((p[0] + 0.5 + uit[i][0]) * terug, bron.width), rand((p[1] + 0.5 + uit[i][1]) * terug, bron.height)]);
+  }
+
+  return {homografie, rechtzetten, opschonen, draai90, muren, otsu, papier};
 })();
