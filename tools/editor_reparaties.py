@@ -100,6 +100,101 @@ function setMode(m){"""),
 }"""),
     ("""  if (di>=0){ cur=di; if (VIEWMODE) setViewMode(false, true); setMode('ontr'); history.replaceState(null,'',location.pathname+'?p='+encodeURIComponent(Bewaren.id)); }""",
      """  if (di>=0){ cur=di; if (VIEWMODE) setViewMode(false, true); naInlezenBezig=true; setMode('ontr'); naInlezenBezig=false; history.replaceState(null,'',location.pathname+'?p='+encodeURIComponent(Bewaren.id)); naInlezen(); }"""),
+
+    # 7. Navigeren en selecteren zoals in Figma en tldraw. De nieuwe code staat in js/navigatie.js (laadt na deze tekentafel);
+    #    hier alleen de haakjes in de tekentafel zelf.
+    #    a. Het oude wiel (altijd zoomen) gaat weg; js/navigatie.js doet touchpad schuiven, knijpen en Ctrl+scrollen.
+    ("""cv.addEventListener('wheel', ev => {
+  ev.preventDefault();
+  const v=view[P().id], m=toView(ev), f = ev.deltaY>0 ? 1.15 : 1/1.15;
+  const nw = Math.min(Math.max(v.w*f, 300), P().w*6); const k = nw/v.w;
+  v.x = m[0]-(m[0]-v.x)*k; v.y = m[1]-(m[1]-v.y)*k; v.w = nw; v.h = v.h*k; applyView();
+}, {passive:false});
+function zoomBy(f){ const v=view[P().id]; const cx=v.x+v.w/2, cy=v.y+v.h/2; v.w*=f; v.h*=f; v.x=cx-v.w/2; v.y=cy-v.h/2; applyView(); }""",
+     """// wiel, knijpen, zoomen en het zoompercentage: js/navigatie.js (zoomBy staat daar ook)"""),
+    #    b. het zoompercentage rechtsonder bijwerken bij elke verandering van de weergave
+    ("""function applyView(){ const v=view[P().id]; cv.setAttribute('viewBox',`${v.x} ${v.y} ${v.w} ${v.h}`); wallOnView(); }""",
+     """function applyView(){ const v=view[P().id]; cv.setAttribute('viewBox',`${v.x} ${v.y} ${v.w} ${v.h}`); wallOnView(); if (typeof NAV!=='undefined') NAV.toonZoom(); }"""),
+    #    c. Slepen op een lege plek = selectiekader (met Shift erbij); verschuiven gaat met spatie+slepen, de middelste muisknop
+    #       of twee vingers op het touchpad of de tablet. In Bekijken verschuift slepen nog steeds de kaart.
+    ("""  if (ev.shiftKey && tool==='select'){ const q=toMapF(ev); drag={k:'box', x0:q[0], y0:q[1], x1:q[0], y1:q[1], base:sel.slice()}; return; }   // Shift+slepen op een lege plek = selectiekader
+  sel=[]; render();
+  let onWall=false; if (!wallEdit && bkOn() && tool==='select' && P().walls){ const q=toMapF(ev), w=P().walls, s0=nearestSeg(w,q[0],q[1],40*kpx()), N=nmap(w); onWall=!!(s0 && distSeg(q, N.get(s0.a), N.get(s0.b)) <= tEff(s0.t)/2+3*kpx()); }
+  drag={k:'pan', sx:ev.clientX, sy:ev.clientY, v:{...view[P().id]}, onWall}; cv.classList.add('pan');""",
+     """  let onWall=false; if (!wallEdit && bkOn() && tool==='select' && P().walls){ const q=toMapF(ev), w=P().walls, s0=nearestSeg(w,q[0],q[1],40*kpx()), N=nmap(w); onWall=!!(s0 && distSeg(q, N.get(s0.a), N.get(s0.b)) <= tEff(s0.t)/2+3*kpx()); }
+  // slepen op een lege plek = selectiekader, zoals in Figma en tldraw (ook met een vinger op een tablet); met Shift komt het bij de selectie.
+  // Schuiven: gereedschap Schuiven (H), spatie, middelste muisknop of twee vingers.
+  if (tool==='select'){ const q=toMapF(ev); if (!ev.shiftKey && sel.length){ sel=[]; render(); }
+    drag={k:'box', x0:q[0], y0:q[1], x1:q[0], y1:q[1], base:ev.shiftKey ? sel.slice() : [], onWall, sx:ev.clientX, sy:ev.clientY}; return; }
+  sel=[]; render();
+  drag={k:'pan', sx:ev.clientX, sy:ev.clientY, v:{...view[P().id]}, onWall}; cv.classList.add('pan');"""),
+    ("""  if (drag && drag.k==='box'){ const d=drag; drag=null; boxSelect(d); return; }""",
+     """  if (drag && drag.k==='box'){ const d=drag; drag=null; boxSelect(d);
+    if (d.onWall && Math.hypot(ev.clientX-d.sx, ev.clientY-d.sy)<4) flashWarn('De muren staan op slot. Zet links "Muren en deuren bewerken" aan om ze te verschuiven.');
+    else if (typeof NAV!=='undefined') NAV.naKader(d, ev); return; }"""),
+    #    d. Het selectiekader pakt alles wat het raakt (vluchtroutes, machines, muren), zoals in Figma; vlakken en kaders
+    #       (wisvlak, kader/verdieping, Atex, zones) alleen als ze er helemaal in liggen, net als frames in Figma, anders pak
+    #       je bij elk kader binnen een verdieping die hele verdieping mee.
+    ("""  for (const r of p.routes) if (r.pts.length && r.pts.every(q=>inn(q[0],q[1]))) ids.push(r.id);""",
+     """  const cx=(x0+x1)/2, cy=(y0+y1)/2, hx=(x1-x0)/2, hy=(y1-y0)/2, raakt=(a,b)=>segHitsRect(a[0]-cx, a[1]-cy, b[0]-cx, b[1]-cy, hx, hy);
+  for (const r of p.routes) if (r.pts.length && (r.pts.some(q=>inn(q[0],q[1])) || r.pts.some((q,i)=>i>0 && raakt(r.pts[i-1], q)))) ids.push(r.id);"""),
+    ("""  if (bkOn()) for (const o of (p.objects||[])) if (objCorners(o).every(q=>inn(q[0],q[1]))) ids.push(o.id);
+  if (p.walls && wallEdit && bkOn()){ const N=nmap(p.walls); for (const s of p.walls.segs){ const A=N.get(s.a), B=N.get(s.b); if (A && B && inn(A.x,A.y) && inn(B.x,B.y)) ids.push(s.id); }""",
+     """  if (bkOn()) for (const o of (p.objects||[])){ const c=objCorners(o), L=toLocal(o)(cx, cy);
+    if (c.some(q=>inn(q[0],q[1])) || c.some((q,i)=>raakt(c[(i+3)%4], q)) || (Math.abs(L[0])<=o.w/2 && Math.abs(L[1])<=o.h/2)) ids.push(o.id); }
+  if (p.walls && wallEdit && bkOn()){ const N=nmap(p.walls); for (const s of p.walls.segs){ const A=N.get(s.a), B=N.get(s.b); if (A && B && raakt([A.x,A.y],[B.x,B.y])) ids.push(s.id); }"""),
+    #    e. hulpregel onderaan en sneltoetsen
+    ("""<kbd>Delete</kbd> verwijderen · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliceren · <kbd>Shift</kbd>+klik = meer selecteren · <kbd>Alt</kbd>+klik = wat eronder ligt</span>` : `<span>Klik = selecteren, slepen = verplaatsen. Lege plek slepen = kaart schuiven, scrollen = zoomen.</span><span><kbd>Shift</kbd>+slepen = meerdere · <kbd>Alt</kbd>+klik = wat eronder ligt</span>`;""",
+     """<kbd>Delete</kbd> verwijderen · <kbd>Ctrl</kbd>+<kbd>C</kbd> kopiëren · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliceren · <kbd>Shift</kbd>+klik = meer selecteren · <kbd>Alt</kbd>+klik = wat eronder ligt</span>` : `<span>Klik = selecteren, slepen = verplaatsen. Lege plek slepen = selectiekader.</span><span><kbd>Spatie</kbd>+slepen = schuiven · <kbd>Shift</kbd>+slepen = erbij · <kbd>Alt</kbd>+klik = wat eronder ligt</span>`;"""),
+
+    # 8. Ronde 2 van navigeren (zie js/navigatie.js)
+    #    a. Gereedschap Schuiven (H) naast Selecteren (V), zoals de hand in Figma; met titel en eigen aanwijzer en hulpregel.
+    ("""const TOOLS = [
+  ['select','Selecteren','<path d="M5 3l14 8-6 2-2 6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'],""",
+     """const TOOL_TIP = {select:'Selecteren (V): klik of sleep een kader', hand:'Schuiven (H): sleep om de kaart te verschuiven. Kan ook met spatie ingedrukt of de middelste muisknop'};
+const TOOLS = [
+  ['select','Selecteren','<path d="M5 3l14 8-6 2-2 6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'],
+  ['hand','Schuiven','<path d="M8 13V6a1.5 1.5 0 013 0v5m0-1V4.5a1.5 1.5 0 013 0V11m0-1V6.5a1.5 1.5 0 013 0V15a6 6 0 01-6 6h-.8a6 6 0 01-4.7-2.3L4.2 15.6a1.5 1.5 0 012.3-1.9L8 15.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'],"""),
+    ("""  const btn = ([k,n,ic])=>`<button class="tool ${tool===k && !(k==='wall' && wallK)?'on':''}" data-t="${k}">""",
+     """  const btn = ([k,n,ic])=>`<button class="tool ${tool===k && !(k==='wall' && wallK)?'on':''}" data-t="${k}"${TOOL_TIP[k]?` title="${TOOL_TIP[k]}"`:''}>"""),
+    ("""  if (ev.button===1 || spaceDown){ drag={k:'pan',""",
+     """  if (ev.button===1 || spaceDown || tool==='hand'){ drag={k:'pan',"""),
+    ("""  tool=t; cv.classList.toggle('place',""",
+     """  tool=t; cv.classList.toggle('hand', t==='hand'); cv.classList.toggle('place',"""),
+    ("""  else if (tool==='text') h=`<span>Klik waar de <b>tekst</b> moet komen.</span>`;""",
+     """  else if (tool==='hand') h=`<span><b>Schuiven</b>: sleep om de kaart te verschuiven.</span><span><kbd>V</kbd> of <kbd>Esc</kbd> = terug naar selecteren · <kbd>Ctrl</kbd>+scrollen = zoomen</span>`;
+  else if (tool==='text') h=`<span>Klik waar de <b>tekst</b> moet komen.</span>`;"""),
+    #    b. Spatie alleen voor schuiven als de focus niet op een knop of veld staat (anders drukt spatie die knop gewoon in)
+    ("""  if (ev.key===' '){ spaceDown=true; ev.preventDefault(); return; }""",
+     """  if (ev.key===' ' && !(typeof NAV!=='undefined' && NAV.knopFocus())){ spaceDown=true; ev.preventDefault(); return; }"""),
+    #    c. Ongedaan maken/opnieuw van iets op een ander gebouwdeel: daarheen gaan en zeggen wat er gebeurde
+    ("""function undo(){ if(!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); keepSel(); markDirty(); render(); }
+function redo(){ if(!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); keepSel(); markDirty(); render(); }""",
+     """function undo(){ if(!undoStack.length) return; const voor=snapshot(); redoStack.push(voor); restore(undoStack.pop()); keepSel(); markDirty(); render(); if (typeof NAV!=='undefined') NAV.naHerstel(voor, 'Ongedaan gemaakt'); }
+function redo(){ if(!redoStack.length) return; const voor=snapshot(); undoStack.push(voor); restore(redoStack.pop()); keepSel(); markDirty(); render(); if (typeof NAV!=='undefined') NAV.naHerstel(voor, 'Opnieuw gedaan'); }"""),
+    #    d. Herladen omdat een ander tabblad bewaarde: zelfde versie, gebouwdeel en weergave (js/laden.js onthoudt die), niet het keuzescherm
+    ("""/* ---------------- start ---------------- */""",
+     """function standTerug(){
+  const s = Bewaren.stand && Bewaren.stand(); if (!s || s.home) return false;
+  const i = DATA.parts.findIndex(q=>q.id===s.deel); if (i<0) return false;
+  cur = i; setMode(s.mode==='cal' ? 'cal' : 'ontr');
+  const id = P().id; if (s.vr) vrot[id] = s.vr;
+  if (s.view && s.view.w>0 && s.view.h>0) view[id] = s.view;
+  if (Array.isArray(s.sel)) sel = s.sel.filter(x=>findEl(x)[1]);
+  if (s.tool==='hand') setTool('hand');
+  applyView(); render(); renderCompass();
+  flash('Bijgewerkt met de versie die in een ander tabblad is bewaard. Je zit nog op dezelfde plek.');
+  return true;
+}
+/* ---------------- start ---------------- */"""),
+    ("""  else if (hm==='ontr' || hm==='cal') setMode(hm); else showHome(); }""",
+     """  else if (hm==='ontr' || hm==='cal') setMode(hm); else if (!standTerug()) showHome(); }"""),
+
+    # 9. Ronde 3: na elke weergave de werkbalk voor aanraakschermen bijwerken (js/navigatie.js)
+    ("""function render(){ renderCanvas(); renderProps(); updateHint(); updateSaveState(); }""",
+     """function render(){ renderCanvas(); renderProps(); updateHint(); updateSaveState(); if (typeof NAV!=='undefined') NAV.balk(); }"""),
+    ("""  tool=t; cv.classList.toggle('hand', t==='hand');""",
+     """  tool=t; if (typeof NAV!=='undefined') setTimeout(NAV.balk, 0); cv.classList.toggle('hand', t==='hand');"""),
 ]
 
 

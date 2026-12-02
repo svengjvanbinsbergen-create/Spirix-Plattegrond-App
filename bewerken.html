@@ -64,9 +64,10 @@
       <div class="wtb" id="wtb" hidden=""></div>
       <div class="compass" id="compass"></div>
       <div class="zoom">
-        <button class="btn" id="zIn" title="Inzoomen">+</button>
-        <button class="btn" id="zOut" title="Uitzoomen">−</button>
-        <button class="btn" id="zFit" title="Passend maken">⤢</button>
+        <button class="btn" id="zIn" title="Inzoomen (Ctrl +)">+</button>
+        <button class="btn zpct" id="zPct" type="button" title="Zoom: klik voor meer keuzes" aria-haspopup="menu" aria-expanded="false">100%</button>
+        <button class="btn" id="zOut" title="Uitzoomen (Ctrl −)">−</button>
+        <button class="btn" id="zFit" title="Passend maken (Ctrl 0)">⤢</button>
       </div>
       <div class="chips" id="chips"></div>
       <div class="hint" id="hint"></div>
@@ -190,7 +191,8 @@
       <li><b>Bewaren</b> gaat vanzelf, in deze browser. Met <b>Reservekopie</b> download je het hele project als bestand; dat open je weer via het startscherm.</li>
       <li><b>Afdrukken:</b> kies een ophanglocatie of alles, en druk af of sla op als PDF.</li>
     </ol>
-    <p class="note">Sneltoetsen: <kbd>V</kbd> selecteren · <kbd>R</kbd> vluchtroute · <kbd>M</kbd> muur ·<kbd>Ctrl</kbd>+<kbd>D</kbd> dupliceren · pijltjestoetsen verschuiven · scrollen zoomt · slepen op lege plek of <kbd>spatie</kbd>+slepen verschuift de kaart.</p>
+    <p class="note">Sneltoetsen: <kbd>V</kbd> selecteren · <kbd>R</kbd> vluchtroute · <kbd>M</kbd> muur · <kbd>Ctrl</kbd>+<kbd>C</kbd> kopiëren · <kbd>Ctrl</kbd>+<kbd>X</kbd> knippen · <kbd>Ctrl</kbd>+<kbd>V</kbd> plakken · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> plakken op dezelfde plek (ook op een ander gebouwdeel) · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliceren · pijltjestoetsen verschuiven · rechtermuisknop = menu.</p>
+    <p class="note">Kijken: slepen op een lege plek trekt een selectiekader (met <kbd>Shift</kbd> komt het erbij) · schuiven: gereedschap <b>Schuiven</b> (<kbd>H</kbd>, terug met <kbd>V</kbd>), <kbd>spatie</kbd>+slepen of de middelste muisknop · touchpad: twee vingers verschuiven, knijpen zoomt · tablet: een vinger trekt een selectiekader (met <b>Schuiven</b> in de balk linksboven schuift een vinger), twee vingers schuiven en knijpen zoomt; kopiëren en plakken via die balk · muiswiel zoomt (in het zoommenu rechtsonder om te zetten naar schuiven) · <kbd>Ctrl</kbd>+scrollen zoomt altijd · <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>Ctrl</kbd>+<kbd>−</kbd> zoomen · <kbd>Ctrl</kbd>+<kbd>0</kbd> passend · <kbd>Shift</kbd>+<kbd>0</kbd> 100% · <kbd>Shift</kbd>+<kbd>1</kbd> alles in beeld · <kbd>Shift</kbd>+<kbd>2</kbd> naar de selectie. Dat werkt ook op het afdrukblad.</p>
     </details>
   </div>
   <div class="dlg-f"><button class="btn primary" data-close="">Begrepen</button></div>
