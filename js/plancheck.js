@@ -48,13 +48,18 @@ const PLANCHECK = (() => {
       if (!heeft(p, UIT)) uit.push({ernst: 'fout', deel: i, tekst: `${nm}: geen nooduitgang op de plattegrond.`, wat: 'Zet bij elke uitgang het symbool Nooduitgang (groep Vluchten).'});
       if (!r.length) uit.push({ernst: 'fout', deel: i, tekst: `${nm}: geen vluchtroute getekend.`, wat: 'Teken met Vluchtroute (R) de route in de looprichting naar de uitgang.'});
       else {
-        // een route moet bij een uitgang EINDIGEN (de pijlen wijzen naar het eind); begint hij er, dan loopt hij de verkeerde kant op
-        const deuren = (p.symbols || []).filter(s => UIT.includes(s.t)), dicht = 3 / mpp;   // binnen 3 m van een uitgang
-        const bij = q => deuren.some(d => Math.hypot(q[0] - d.x, q[1] - d.y) <= dicht);
-        const om = r.filter(x => deuren.length && !bij(x.pts.at(-1)) && bij(x.pts[0]));
-        const los = r.filter(x => deuren.length && !bij(x.pts.at(-1)) && !bij(x.pts[0]));
+        // het routenet als geheel: een route is goed als je, de pijlen volgend, bij een uitgang of verzamelplaats komt,
+        // of uitkomt op een andere route die dat doet (een zijtak). Verkeerd om: loopt dood én begint bij een uitgang.
+        const doelen = (p.symbols || []).filter(s => UIT.includes(s.t) || s.t === 'verzamelplaats'), deuren = doelen.filter(s => UIT.includes(s.t));
+        const dicht = 3 / mpp, aan = 1 / mpp;   // binnen 3 m van een uitgang; een zijtak sluit aan binnen 1 m van een andere route
+        const bij = (q, l) => l.some(d => Math.hypot(q[0] - d.x, q[1] - d.y) <= dicht);
+        const goed = new Set(r.filter(x => bij(x.pts.at(-1), doelen)));
+        for (let n = true; n;){ n = false;
+          for (const x of r) if (!goed.has(x) && r.some(y => y !== x && goed.has(y) && afstand(x.pts.at(-1), y.pts) <= aan)){ goed.add(x); n = true; } }
+        const fout = deuren.length ? r.filter(x => !goed.has(x)) : [];
+        const om = fout.filter(x => bij(x.pts[0], deuren)), los = fout.filter(x => !om.includes(x));
         if (om.length) uit.push({ernst: 'fout', deel: i, ids: om.map(x => x.id), omdraaien: true, tekst: `${nm}: ${om.length === 1 ? 'een vluchtroute loopt' : om.length + ' vluchtroutes lopen'} de verkeerde kant op (de pijlen wijzen van de uitgang af).`, wat: 'Draai de richting om: de pijlen moeten naar de uitgang wijzen.'});
-        if (los.length) uit.push({ernst: 'let', deel: i, ids: los.map(x => x.id), tekst: `${nm}: ${los.length === 1 ? 'een vluchtroute komt' : los.length + ' vluchtroutes komen'} niet uit bij een (nood)uitgang.`, wat: 'Laat elke route eindigen bij het symbool Nooduitgang of Uitgang.'});
+        if (los.length) uit.push({ernst: 'let', deel: i, ids: los.map(x => x.id), tekst: `${nm}: ${los.length === 1 ? 'een vluchtroute komt' : los.length + ' vluchtroutes komen'} niet uit bij een (nood)uitgang.`, wat: 'Laat elke route eindigen bij een Nooduitgang, Uitgang of de verzamelplaats, of laat hem aansluiten op een andere vluchtroute.'});
       }
       if (!heeft(p, BLUS)) uit.push({ernst: 'let', deel: i, tekst: `${nm}: geen blusmiddel (${UITLEG_BLUS}).`, wat: 'Staan er blusmiddelen? Zet ze op de plattegrond (groep Brand).'});
       if (!heeft(p, MELD)) uit.push({ernst: 'let', deel: i, tekst: `${nm}: geen handmelder of BHV-alarmknop.`, wat: 'Zet de brandmelders of alarmknoppen op de plattegrond.'});
@@ -71,6 +76,12 @@ const PLANCHECK = (() => {
     try { const T = BLAD.sjabloon(false), t = new Set(T.blokken.map(b => b.type));
       if (!t.has('legenda')) uit.push({ernst: 'fout', blad: true, tekst: 'Het blad heeft geen legenda.', wat: 'Indeling aanpassen › Blok toevoegen › Legenda.'});
       if (!t.has('noord')) uit.push({ernst: 'let', blad: true, tekst: 'Het blad heeft geen noordpijl.', wat: 'Indeling aanpassen › Blok toevoegen › Noordpijl.'});
+      // instructietekst: hoe groot komen de letters op het gekozen papier?
+      if (lijst.length && BLAD.tekstOpPapier) for (const b of T.blokken.filter(b => b.type === 'tekst')){
+        const g = BLAD.tekstOpPapier(b, lijst[0][0], lijst[0][1]), nmB = String(b.kop || 'tekst').replace(/\s+/g, ' ').trim();
+        if (g < BLAD.MIN_LEES - 0.005) uit.push({ernst: 'let', blad: true, maat: true, bid: b.id, tekst: `Tekstvak "${nmB}": de letters komen ${g.toFixed(1).replace('.', ',')} mm groot op papier (${paper}).`,
+          wat: `Advies: minstens ${String(BLAD.MIN_LEES).replace('.', ',')} mm, zodat de instructie leesbaar is. Maak het vak groter, de tekst korter, of druk op A3 af.`});
+      }
       if (lijst.length && BLAD.overloop) for (const f of BLAD.overloop(lijst, false)) uit.push({ernst: 'fout', blad: true, bid: f.b.id, tekst: `Niet alle tekst past: ${f.naam}.`, wat: 'Wat niet past, valt weg op de afdruk. Indeling aanpassen › kies het vak › Automatisch passend, of maak het vak groter.'});
     } catch(e){}
     return uit.concat(leesbaarheid(lijst));
@@ -137,7 +148,7 @@ const PLANCHECK = (() => {
       d.oncancel = () => klaar(false);
       d.querySelectorAll('[data-pc]').forEach(x => x.onclick = () => { klaar(false); laatZien(l[+x.dataset.pc]); });
       // de routes omdraaien (één stap in Ongedaan maken), daarna de lijst opnieuw
-      d.querySelectorAll('[data-pco]').forEach(x => x.onclick = () => { const it = l[+x.dataset.pco], p = DATA.parts[it.deel]; pushUndo();
+      d.querySelectorAll('[data-pco]').forEach(x => x.onclick = () => { const it = l[+x.dataset.pco], p = DATA.parts[it.deel]; pushUndo(); if (BLAD.merkStap) BLAD.merkStap();
         for (const r of p.routes || []) if (it.ids.includes(r.id)) r.pts.reverse();
         markDirty(); try { renderPrint(); } catch(e){}   // eslint-disable-line no-undef
         d.oncancel = null; d.close(); venster(afdrukken).then(res); });

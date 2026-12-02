@@ -117,6 +117,20 @@ async function open(ctx, basis, id, fouten){
     await e.click(`#dlgPlancheck li:has-text("vluchtroute komt") [data-pc]`); await e.waitForTimeout(250);
     const z = await e.evaluate(() => ({ z: NAV.zoomNu(), sel: sel.slice() }));
     ok(z.z <= 2.01 && z.sel.includes('r8'), '"Laat zien": selectie in beeld, hooguit 200%', z);
+    // het routenet als geheel: route naar de verzamelplaats, een zijtak die aansluit, een zijtak die bij een tweede uitgang begint
+    await e.evaluate(() => { const p = P(); p.symbols.push({ id: 'vz', t: 'verzamelplaats', x: 1560, y: 950 }, { id: 'u2', t: 'nooduitgang', x: 100, y: 500, dir: 180 });
+      p.routes.push({ id: 'ra', pts: [[1500, 520], [1560, 930]] }, { id: 'rb', pts: [[800, 800], [1340, 400]] }, { id: 'rc', pts: [[140, 520], [1340, 400]] }); markDirty(); openPrint('part'); });
+    await e.waitForTimeout(150); pnt = await e.evaluate(() => PLANCHECK.punten());
+    ok(!pnt.some(x => x.ids && x.ids.some(i => ['ra', 'rb', 'rc', 'r9'].includes(i))), 'routenet: uitgang → verzamelplaats, aansluitende zijtak en zijtak vanaf een tweede uitgang zijn goed', pnt.map(x => x.tekst + ' ' + (x.ids || '')));
+    ok(pnt.some(x => x.ids && x.ids.includes('r8')), 'een doodlopende route wordt nog steeds gemeld');
+    await e.evaluate(() => { const p = P(); p.symbols = p.symbols.filter(s => !['vz', 'u2'].includes(s.id)); p.routes = p.routes.filter(r => !['ra', 'rb', 'rc'].includes(r.id)); markDirty(); });
+    // Ctrl+Z in het afdrukscherm na "Richting omdraaien"
+    await e.evaluate(() => { P().routes.push({ id: 'r6', pts: [[1480, 480], [1000, 200]] }); markDirty(); openPrint('part'); }); await e.waitForTimeout(150);
+    await e.evaluate(() => { PLANCHECK.venster(false); }); await e.waitForTimeout(100);
+    await e.click('#dlgPlancheck [data-pco]'); await e.waitForTimeout(150);
+    await e.evaluate(() => document.getElementById('dlgPlancheck').close()); await e.keyboard.press('Control+z'); await e.waitForTimeout(150);
+    ok(await e.evaluate(() => !document.getElementById('printView').hidden && P().routes.find(r => r.id === 'r6').pts[0][0] === 1480), 'Ctrl+Z in het afdrukscherm zet "Richting omdraaien" terug');
+    await e.evaluate(() => { P().routes = P().routes.filter(r => r.id !== 'r6'); markDirty(); });
     await e.evaluate(() => openPrint('part')); await e.waitForTimeout(150);
     // leesbaarheid: kleine symbolen op A4
     await e.evaluate(() => { DATA.settings.iconSize = 30; }); await e.click('#pvPaper [data-p="A4"]'); await e.waitForTimeout(150);
@@ -158,6 +172,19 @@ async function open(ctx, basis, id, fouten){
         out[k] = { over: BLAD.overloop(pagesFor(printSel), false).map(f => f.naam), knop: document.getElementById('pcKnop').textContent.trim(), pc: PLANCHECK.punten().map(x => x.tekst), en: (document.querySelector('#pvPages .page').innerText.match(/IN CASE OF/g) || []).length }; }
       S.blad.ontr = oud; renderPrint(); return out; });
     ok(Object.values(ind).every(x => !x.over.length && x.en === 3 && !x.pc.some(t => /tekst past/i.test(t))), 'tweetalig past in alle standaardindelingen (onder, links, liggend)', ind);
+    // A4 en tweetalig: de instructietekst blijft boven het leesadvies, en de legenda past ook met alle soorten symbolen
+    const a4 = await e.evaluate(async () => { const out = {}, S = DATA.settings, oud = S.blad.ontr, sy = P().symbols, pap = paper;
+      P().symbols = sy.concat(['uitgang', 'noodontgrendeling', 'co2', 'slanghaspel', 'blusdeken', 'ehbo', 'aed', 'oogdouche', 'douche', 'brancard', 'afsluiter_gas', 'afsluiter_water', 'elektra', 'bhv_knop'].map((t, i) => ({ id: 'x' + i, t, x: 200 + i * 80, y: 200 })));
+      for (const pp of ['A3', 'A4']){ document.querySelector(`#pvPaper [data-p="${pp}"]`).click();
+        for (const k of ['onder', 'links', 'liggend']){ S.blad.ontr = BLAD.nieuwSjabloon(k, false); renderPrint(); await new Promise(r => setTimeout(r, 120));
+          const pc = PLANCHECK.punten(); out[pp + '/' + k] = { over: pc.filter(x => /tekst past/i.test(x.tekst)).map(x => x.tekst), klein: pc.filter(x => /letters komen/.test(x.tekst)).map(x => x.tekst),
+            mm: Math.min(...S.blad.ontr.blokken.filter(b => b.type === 'tekst').map(b => BLAD.tekstOpPapier(b, P(), P().locations[0]))) }; } }
+      // een vak dat te klein gezet is: advies in de plancheck
+      S.blad.ontr = BLAD.nieuwSjabloon('onder', false); S.blad.ontr.blokken.find(b => b.bron === 'ontruiming').grootte = 2.6; delete S.engels; renderPrint(); await new Promise(r => setTimeout(r, 120));
+      out.advies = PLANCHECK.punten().filter(x => /letters komen/.test(x.tekst)).map(x => x.ernst + ': ' + x.tekst); S.engels = true;
+      document.querySelector(`#pvPaper [data-p="${pap}"]`).click(); P().symbols = sy; S.blad.ontr = oud; renderPrint(); return out; });
+    ok(Object.entries(a4).filter(([k]) => k !== 'advies').every(([, x]) => !x.over.length && !x.klein.length && x.mm >= 2), 'tweetalig met 19 soorten symbolen: alles past, ook op A4 letters ≥ 2 mm', a4);
+    ok(a4.advies.length === 1 && /^let: Tekstvak "WAT TE DOEN BIJ ONTRUIMING": de letters komen 1,8 mm groot op papier \(A4\)/.test(a4.advies[0]), 'te kleine instructietekst: advies in de plancheck', a4.advies);
     // een zelf geschreven tekst krijgt geen (verkeerde) vertaling
     const eig = await e.evaluate(async () => { const S = DATA.settings, oud = S.texts && S.texts.brand; S.texts = S.texts || {}; S.texts.brand = 'Eigen brandinstructie.'; renderPrint(); await new Promise(r => setTimeout(r, 100));
       const t = document.querySelector('#pvPages .page').innerText; S.texts.brand = oud; renderPrint(); return { fire: /IN CASE OF FIRE/.test(t), acc: /IN CASE OF AN ACCIDENT/.test(t) }; });
