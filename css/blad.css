@@ -49,6 +49,8 @@
 .bw-gids{position:absolute;inset:0;pointer-events:none;z-index:8}
 .bw-gids .gl{position:absolute;background:#E5197E}
 .bw-gids .gl-v{width:1px!important}.bw-gids .gl-h{height:1px!important}
+.bw-gids .gm-gelijk{background:#E5197E}.bw-gids .gm-lbl.gm-gelijk{background:#1f2328;color:#fff}
+.bw-gids .gz{position:absolute;outline:1.5px dashed #E5197E;outline-offset:-1px;background:rgba(229,25,126,.06)}
 .bw-gids .gm{position:absolute;background:#E5197E;opacity:.85}
 .bw-gids .gm-v{width:1px!important}.bw-gids .gm-h{height:1px!important}
 .bw-gids .gm-lbl{position:absolute;transform:translate(-50%,-50%);background:#E5197E;color:#fff;font:700 11px/1.2 Nunito,Arial,sans-serif;padding:2px 5px;border-radius:4px;white-space:nowrap}
