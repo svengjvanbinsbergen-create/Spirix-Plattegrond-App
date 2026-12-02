@@ -54,9 +54,13 @@ function partInner(p, th, opt){"""),
   const c=document.createElement('canvas'); c.width=p.w; c.height=p.h; const g=c.getContext('2d'); g.drawImage(img,0,0,p.w,p.h); if (door) g.clearRect"""),
 
     # 4. Ctrl+A: alles op dit gebouwdeel selecteren in plaats van de hele pagina (in een tekstveld werkt Ctrl+A gewoon)
-    ("""  if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='d'){ ev.preventDefault(); duplicate(); return; }""",
-     """  if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='d'){ ev.preventDefault(); duplicate(); return; }
-  if ((ev.ctrlKey||ev.metaKey) && !ev.altKey && ev.key.toLowerCase()==='a'){ ev.preventDefault(); selectAll(); return; }"""),
+    #    Ook in Bekijken, het afdrukscherm, het startscherm van de tekentafel en open dialogen: daar alleen geen paginatekst selecteren.
+    ("""  if (typing) return;
+  if (!$('#home').hidden) return;""",
+     """  if (typing) return;
+  if ((ev.ctrlKey||ev.metaKey) && !ev.altKey && ev.key.toLowerCase()==='a'){ ev.preventDefault();
+    if ($('#home').hidden && $('#printView').hidden && !VIEWMODE && !document.querySelector('dialog[open]')) selectAll(); return; }
+  if (!$('#home').hidden) return;"""),
     ("""function boxSelect(d){""",
      """// Ctrl+A: alles wat je op dit gebouwdeel kunt bewerken (muren en deuren alleen als muren bewerken aan staat), zoals het selectiekader
 function selectAll(){

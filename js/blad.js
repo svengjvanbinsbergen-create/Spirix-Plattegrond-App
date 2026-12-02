@@ -147,10 +147,22 @@ const BLAD = (() => {
   /* ---------- indeling bewerken ---------- */
   let sel = null, sleep = null, sc = 1;
   const B = {bewerken: false};
+  // korte melding in het afdrukscherm (de meldregel van de tekentafel ligt eronder en is dan niet te zien)
+  let meldT = null;
+  function melding(tekst){
+    let el = document.getElementById('bwMelding');
+    if (!el){ el = document.createElement('div'); el.id = 'bwMelding'; el.className = 'bw-melding'; el.setAttribute('role', 'status'); $('#printView').appendChild(el); }
+    el.textContent = tekst; el.hidden = false; clearTimeout(meldT); meldT = setTimeout(() => { el.hidden = true; }, 2600);
+  }
+  /* Indelingsstappen staan in dezelfde geschiedenis als de tekentafel (zodat alles in één volgorde blijft), maar zijn gemerkt.
+     Ctrl+Z in de indeling maakt alleen gemerkte stappen ongedaan; daaronder ligt tekenwerk, en dat blijft dan staan. */
+  const INDELING = new Set();   // snapshots in undoStack/redoStack die bij een indelingsstap horen
+  function merk(snap){ INDELING.add(snap);
+    if (INDELING.size > 60) for (const x of INDELING) if (!undoStack.includes(x) && !redoStack.includes(x)) INDELING.delete(x); }
   // een stap in Ongedaan maken alleen als er echt iets veranderde (voor = snapshot() van vóór de wijziging)
   function stapAls(voor){
     if (snapshot() === voor) return false;
-    undoStack.push(voor); if (undoStack.length > 150) undoStack.shift(); redoStack.length = 0; markDirty(); return true;
+    undoStack.push(voor); if (undoStack.length > 150) undoStack.shift(); redoStack.length = 0; merk(voor); markDirty(); return true;
   }
   function huidig(){ const list = pagesFor(printSel); return list[0] || null; }
   function isCal(){ return !!(printSel && printSel.startsWith('cal:')); }
@@ -247,7 +259,7 @@ const BLAD = (() => {
   function bindPaneel(T, b){
     const on = (id, ev, fn) => { const x = document.getElementById(id); if (x) x[ev] = fn; };
     const wijzig = (fn, opnieuw = true) => { const voor = snapshot(); fn(); stapAls(voor); if (opnieuw) teken(); else { const h = huidig(); if (h){ const el = document.querySelector('.bw-in'); if (el){ el.innerHTML = bladHTML(h[0], h[1], isCal(), sel); teken(); } } } };
-    on('bwVoorbeeld', 'onchange', e => { const k = e.target.value; if (!k) return; wijzig(() => { const cal = isCal(), oud = sjabloon(cal), n = nieuwSjabloon(k, cal); n.hoofdkleur = oud.hoofdkleur; n.lettertype = oud.lettertype; DATA.settings.blad[cal ? 'cal' : 'ontr'] = n; sel = null; }); flash('Nieuwe indeling. Ongedaan maken kan met Ctrl+Z.'); });
+    on('bwVoorbeeld', 'onchange', e => { const k = e.target.value; if (!k) return; wijzig(() => { const cal = isCal(), oud = sjabloon(cal), n = nieuwSjabloon(k, cal); n.hoofdkleur = oud.hoofdkleur; n.lettertype = oud.lettertype; DATA.settings.blad[cal ? 'cal' : 'ontr'] = n; sel = null; }); melding('Nieuwe indeling. Ongedaan maken kan met Ctrl+Z.'); });
     document.querySelectorAll('#bwStand button').forEach(x => x.onclick = () => wijzig(() => {
       const st = x.dataset.s === '1'; if (st === T.staand) return;
       // blokken meeschalen naar de nieuwe verhouding
@@ -311,9 +323,9 @@ const BLAD = (() => {
       const ctrl = ev.ctrlKey || ev.metaKey, k = ev.key.toLowerCase();
       if (ctrl && (k === 'z' || k === 'y')){
         ev.preventDefault(); ev.stopImmediatePropagation();
-        const terug = k === 'z' && !ev.shiftKey, n = (terug ? undoStack : redoStack).length;
-        if (!n){ flash(terug ? 'Er is niets meer om ongedaan te maken.' : 'Er is niets om opnieuw te doen.'); return; }
-        if (terug) undo(); else redo();
+        const terug = k === 'z' && !ev.shiftKey, stapel = terug ? undoStack : redoStack;
+        if (!stapel.length || !INDELING.has(stapel[stapel.length - 1])){ melding(terug ? 'Er is niets meer ongedaan te maken in de indeling.' : 'Er is niets opnieuw te doen in de indeling.'); return; }
+        if (terug){ undo(); merk(redoStack[redoStack.length - 1]); } else { redo(); merk(undoStack[undoStack.length - 1]); }
         if (sel && !blok(sel)) sel = null;
         teken(); return;
       }

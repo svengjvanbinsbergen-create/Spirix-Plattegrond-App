@@ -42,3 +42,7 @@
 .bw .bg-grip[data-g=s]{bottom:0;left:50%;height:3.5mm;width:12mm;margin-left:-6mm;cursor:ns-resize;border-radius:1mm 1mm 0 0}
 #bwKnop.on{background:var(--green-l);border-color:#bfe2cd;color:var(--green-d);font-weight:700}
 @media print{.bw-paneel{display:none!important}}
+
+/* korte melding in het afdrukscherm (bijv. niets meer ongedaan te maken) */
+.bw-melding{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;max-width:min(520px,90vw);padding:10px 16px;border-radius:10px;background:#1f2328;color:#fff;font-size:14px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.bw-melding[hidden]{display:none}

@@ -1,11 +1,14 @@
 "use strict";
 /* Spirix Plattegrond · project laden in de tekentafel en automatisch bewaren in de browser */
-/* Twee tabbladen met hetzelfde project: elk tabblad onthoudt welke versie (stempel) het kent. Bewaren schrijft alleen als het
-   opgeslagen record nog die versie is; anders vraagt het of je de andere versie wilt laden of de jouwe wilt bewaren.
-   Een BroadcastChannel meldt het andere tabblad meteen dat er bewaard is. */
+/* Twee tabbladen met hetzelfde project: elk tabblad onthoudt welke versie (stempel) het kent.
+   - Geen eigen onbewaarde wijzigingen en elders bewaard: stil de nieuwere versie laden (nooit schrijven of vragen).
+   - Wel eigen wijzigingen: bewaren schrijft alleen als het opgeslagen project nog de bekende versie is; anders vragen:
+     de andere versie laden of de eigen versie bewaren.
+   - Project in een ander tabblad verwijderd: niet stilletjes opnieuw aanmaken, maar melden (met reservekopie).
+   Een BroadcastChannel meldt de andere tabbladen meteen dat er bewaard of verwijderd is. */
 const Bewaren = (() => {
   const q = new URLSearchParams(location.search), id = q.get('p');
-  let rec = null, timer = null, bezig = false, nogEens = false, basis = '', herladen = false, kanaal = null;
+  let rec = null, timer = null, bezig = false, nogEens = false, basis = '', herladen = false, kanaal = null, weg = false, wijzigingen = 0;
   function schrijf(){
     rec.data = JSON.parse(JSON.stringify(DATA));   // eslint-disable-line no-undef
     if (rec.data.settings && rec.data.settings.bedrijf) rec.naam = rec.data.settings.bedrijf;
@@ -14,44 +17,82 @@ const Bewaren = (() => {
       return r;
     });
   }
-  // keuze bij een conflict: 'laden', 'mijn' of null (dialoog gesloten: niets doen, bij de volgende wijziging opnieuw vragen)
-  function vraagConflict(ander){
-    const d = document.getElementById('dlgAsk'), wanneer = ander && ander.gewijzigd ? new Date(ander.gewijzigd).toLocaleTimeString('nl-NL', {hour: '2-digit', minute: '2-digit'}) : '';
-    document.getElementById('askMsg').textContent = `Dit project is${wanneer ? ' om ' + wanneer : ''} in een ander tabblad of venster gewijzigd. Welke versie wil je houden? `
-      + 'Met "Andere versie laden" herlaadt deze pagina met die versie; wat je hier nog niet had bewaard, gaat dan verloren. '
-      + 'Met "Mijn versie bewaren" overschrijft wat je hier ziet de versie uit het andere tabblad.';
-    document.getElementById('askYes').textContent = 'Andere versie laden';
-    document.getElementById('askNo').textContent = 'Mijn versie bewaren';
+  function herlaad(){ herladen = true; location.reload(); }
+  // eigen dialoog (de tekentafel gebruikt #dlgAsk voor haar eigen vragen); antwoord = sleutel van de knop, of null bij Esc
+  function vraag(tekst, knoppen){
+    let d = document.getElementById('dlgBewaren');
+    if (!d){ d = document.createElement('dialog'); d.id = 'dlgBewaren'; d.style.maxWidth = 'min(480px,94vw)';
+      d.innerHTML = '<div class="dlg-b" style="padding:18px 20px"><p id="bwrTekst" style="margin:0 0 14px;line-height:1.45"></p><div class="row" id="bwrKnoppen" style="justify-content:flex-end;gap:8px;flex-wrap:wrap"></div></div>';
+      document.body.appendChild(d); }
+    d.querySelector('#bwrTekst').textContent = tekst;
+    const k = d.querySelector('#bwrKnoppen'); k.innerHTML = '';
     return new Promise(res => {
-      const klaar = v => { d.onclose = null; res(v); };
-      document.getElementById('askYes').onclick = () => { d.close(); klaar('laden'); };
-      document.getElementById('askNo').onclick = () => { d.close(); klaar('mijn'); };
-      d.oncancel = () => klaar(null);
+      knoppen.forEach(([sleutel, label, hoofd]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn' + (hoofd ? ' primary' : ''); b.textContent = label;
+        b.onclick = () => { d.oncancel = null; d.close(); res(sleutel); }; k.appendChild(b); });
+      d.oncancel = () => { d.oncancel = null; res(null); };
       if (d.open) d.close();
       d.showModal();
     });
   }
+  function vraagConflict(ander){
+    const wanneer = ander && ander.gewijzigd ? new Date(ander.gewijzigd).toLocaleTimeString('nl-NL', {hour: '2-digit', minute: '2-digit'}) : '';
+    return vraag(`Dit project is${wanneer ? ' om ' + wanneer : ''} in een ander tabblad of venster gewijzigd, terwijl je hier ook wijzigingen had. Welke versie wil je houden? `
+      + 'Met "Andere versie laden" herlaadt deze pagina met die versie; wat je hier nog niet had bewaard, gaat dan verloren. '
+      + 'Met "Mijn versie bewaren" overschrijft wat je hier ziet de versie uit het andere tabblad.',
+      [['mijn', 'Mijn versie bewaren'], ['laden', 'Andere versie laden', true]]);
+  }
+  function download(r){
+    const blob = new Blob([JSON.stringify({app: 'spirix-plattegrond-project', versie: 1, gemaakt: new Date().toISOString(), project: r})], {type: 'application/json'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = `plattegrond-${(r.naam || 'project').replace(/[^\w-]+/g, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  function metHuidigeData(){ const r = Object.assign({}, rec, {data: JSON.parse(JSON.stringify(DATA))}); delete r.stempel; return r; }   // eslint-disable-line no-undef
+  async function verwijderd(){
+    if (weg) return; weg = true;
+    B.fout = new Error('Dit project is verwijderd in een ander tabblad'); B.fout.weg = true;
+    try { updateSaveState(); } catch(e){}   // eslint-disable-line no-undef
+    const k = await vraag('Dit project is verwijderd, in een ander tabblad of venster. Wat je hier verandert, wordt niet meer bewaard. '
+      + 'Wil je dit werk houden? Download dan een reservekopie; die open je op het startscherm weer met "Bestand openen".',
+      [['sluiten', 'Sluiten'], ['kopie', 'Reservekopie downloaden', true]]);
+    if (k === 'kopie') download(metHuidigeData());
+  }
   const B = {
     id, fout: null,
     get record(){ return rec; },
-    _koppel(r){ rec = r; basis = Opslag.stempel(r);
-      try { kanaal = new BroadcastChannel('spirix-plattegrond'); kanaal.onmessage = ev => { const m = ev.data || {}; if (m.id === id && m.stempel && m.stempel !== basis) B.nu(); }; } catch(e){ kanaal = null; } },
     get herladen(){ return herladen; },
-    straks(){ clearTimeout(timer); timer = setTimeout(() => B.nu(), 900); },
+    get verwijderd(){ return weg; },
+    _koppel(r){ rec = r; basis = Opslag.stempel(r);
+      try { kanaal = new BroadcastChannel('spirix-plattegrond');
+        kanaal.onmessage = ev => { const m = ev.data || {}; if (m.id !== id || herladen) return;
+          if (m.weg) return verwijderd();
+          if (!m.stempel || m.stempel === basis) return;
+          if (!dirty && !bezig) herlaad(); else B.nu(); };   // eslint-disable-line no-undef
+      } catch(e){ kanaal = null; } },
+    straks(){ wijzigingen++; clearTimeout(timer); timer = setTimeout(() => B.nu(), 900); },
     async nu(){
       clearTimeout(timer);
       if (!rec || herladen) return false;
+      if (weg){ B.fout = B.fout || new Error('verwijderd'); try { updateSaveState(); } catch(e){} return false; }   // eslint-disable-line no-undef
       if (bezig){ nogEens = true; return true; }
-      bezig = true; let ok = true;
+      bezig = true; let ok = true; const n0 = wijzigingen;
       try {
-        let r = await schrijf();
-        if (r.conflict){
-          const keus = await vraagConflict(r.ander);
-          if (keus === 'laden'){ herladen = true; location.reload(); bezig = false; return false; }
-          if (keus === 'mijn'){ basis = Opslag.stempel(r.ander); r = await schrijf(); }
+        if (!dirty){   // eslint-disable-line no-undef
+          // niets te bewaren: alleen kijken of er elders een nieuwere versie is, en die dan stil laden
+          const r = await Opslag.lees(id);
+          if (!r){ bezig = false; verwijderd(); return false; }
+          if (Opslag.stempel(r) !== basis){ herlaad(); bezig = false; return false; }
+        } else {
+          let r = await schrijf();
+          if (r.weg){ bezig = false; verwijderd(); return false; }
+          if (r.conflict){
+            const keus = await vraagConflict(r.ander);
+            if (keus === 'laden'){ herlaad(); bezig = false; return false; }
+            if (keus === 'mijn'){ basis = Opslag.stempel(r.ander); r = await schrijf(); if (r.weg){ bezig = false; verwijderd(); return false; } }
+          }
+          if (r.ok){ B.fout = null; if (wijzigingen === n0) dirty = false; }   // eslint-disable-line no-undef
+          else { ok = false; B.fout = new Error('Dit project is in een ander tabblad gewijzigd'); B.fout.conflict = true; }
         }
-        if (r.ok){ B.fout = null; dirty = false; }   // eslint-disable-line no-undef
-        else { ok = false; B.fout = new Error('Dit project is in een ander tabblad gewijzigd'); B.fout.conflict = true; }
       } catch(e){ console.warn('bewaren mislukt', e); ok = false; B.fout = e; }
       bezig = false;
       try { updateSaveState(); } catch(e){}   // eslint-disable-line no-undef
@@ -59,13 +100,10 @@ const Bewaren = (() => {
       return ok;
     },
     async reservekopie(){
-      await B.nu();
-      const blob = new Blob([JSON.stringify({app: 'spirix-plattegrond-project', versie: 1, gemaakt: new Date().toISOString(), project: rec})], {type: 'application/json'});
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-      a.download = `plattegrond-${(rec.naam || 'project').replace(/[^\w-]+/g, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      await B.nu(); if (herladen) return;
+      download(weg ? metHuidigeData() : rec);
     },
-    async gebouwdeelToevoegen(){ await B.nu(); location.href = './?p=' + encodeURIComponent(id) + '&toevoegen=1'; }
+    async gebouwdeelToevoegen(){ await B.nu(); if (herladen || weg) return; location.href = './?p=' + encodeURIComponent(id) + '&toevoegen=1'; }
   };
   return B;
 })();
@@ -89,5 +127,5 @@ const Bewaren = (() => {
   Bewaren._koppel(rec);
   document.getElementById('laden').remove();
   Opslag.vastzetten();
-  window.addEventListener('pagehide', () => { if (dirty && !Bewaren.herladen) Bewaren.nu(); });   // eslint-disable-line no-undef
+  window.addEventListener('pagehide', () => { if (dirty && !Bewaren.herladen && !Bewaren.verwijderd) Bewaren.nu(); });   // eslint-disable-line no-undef
 })();

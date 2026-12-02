@@ -32,14 +32,15 @@ const Opslag = (() => {
     bewaar: rec => { rec.gewijzigd = new Date().toISOString(); rec.stempel = nieuwId(); return tx('readwrite', s => s.put(rec)).then(() => rec); },
     // alleen bewaren als het opgeslagen record nog de versie is die deze pagina kent (verwacht = stempel(...) van die versie).
     // Lezen en schrijven in één transactie, zodat een ander tabblad er niet tussen kan komen.
-    // Geeft {ok:true} of {ok:false, conflict:true, ander:<het nieuwere record>}.
+    // Geeft {ok:true}, {ok:false, conflict:true, ander:<het nieuwere record>} of {ok:false, weg:true} (verwijderd).
     bewaarAls: async (rec, verwacht) => {
       const db = await open();
       return new Promise((res, rej) => {
         const t = db.transaction(STORE, 'readwrite'), s = t.objectStore(STORE), g = s.get(rec.id); let uit = {ok: true};
         g.onsuccess = () => {
           const oud = g.result;
-          if (oud && stempel(oud) !== verwacht){ uit = {ok: false, conflict: true, ander: oud}; return; }
+          if (!oud){ uit = {ok: false, weg: true}; return; }   // intussen verwijderd: niet opnieuw aanmaken
+          if (stempel(oud) !== verwacht){ uit = {ok: false, conflict: true, ander: oud}; return; }
           rec.gewijzigd = new Date().toISOString(); rec.stempel = nieuwId(); s.put(rec);
         };
         t.oncomplete = () => res(uit); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);

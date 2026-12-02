@@ -165,7 +165,8 @@ const Inlezen = (() => {
       h = `<h2>4. Schaal</h2>
         <p>Klik op het begin en het eind van een muur (of maatlijn) waarvan je de lengte weet, en vul de lengte in. Dan kloppen alle maten.</p>
         <p class="s">${huidig}</p>
-        ${pts.length === 2 ? `<label class="veld"><span>Lengte van deze lijn (meter)</span><input id="iMeter" inputmode="decimal" placeholder="bijv. 12,5" value="${W.schaalM || ''}"></label>
+        ${pts.length === 2 ? `<label class="veld"><span>Lengte van deze lijn (meter)</span><input id="iMeter" inputmode="decimal" placeholder="bijv. 12,5" value="${W.schaalM || ''}" aria-describedby="iMeterFout"></label>
+          <p class="melding fout" id="iMeterFout" role="alert" hidden></p>
           <div class="rij"><button class="btn primary" id="iSchaal" type="button">Schaal instellen</button><button class="btn" id="iOpnieuw" type="button">Opnieuw klikken</button></div>`
           : `<p class="melding">${pts.length ? 'Klik nu op het eindpunt.' : 'Klik op het beginpunt.'}</p>`}
         <p class="s">Weet je geen maat? Klik op Verder; je kunt de schaal later in de tekentafel instellen door een muur een lengte te geven.</p>`;
@@ -203,7 +204,8 @@ const Inlezen = (() => {
     on('iKleur', 'onchange', e => { W.opt.kleur = e.target.checked; maakSchoon(); teken(); });
     on('iUit', 'onchange', e => { W.opt.uit = e.target.checked; maakSchoon(); teken(); });
     on('iOpnieuw', 'onclick', () => { W.schaalPts = []; paneel(); teken(); });
-    on('iSchaal', 'onclick', () => { if (schaalUitVeld() === 'fout'){ $('#iMeter').focus(); return; } paneel(); teken(); });
+    on('iSchaal', 'onclick', () => { if (schaalUitVeld() === 'fout') return; paneel(); teken(); });
+    on('iMeter', 'oninput', () => { const f = $('#iMeterFout'); if (f) f.hidden = true; });
     on('iMurenAan', 'onchange', e => { W.murenAan = e.target.checked; if (W.murenAan && !W.graaf) zoekMuren(); paneel(); teken(); });
     on('iGev', 'oninput', e => { W.opt.gev = +e.target.value; clearTimeout(tm); tm = setTimeout(() => { zoekMuren(); paneel(); teken(); }, 150); });
     on('iDubbel', 'onchange', e => { W.opt.dubbel = e.target.checked; zoekMuren(); paneel(); teken(); });
@@ -214,7 +216,12 @@ const Inlezen = (() => {
     const veld = $('#iMeter'); if (!veld || W.schaalPts.length !== 2) return 'leeg';
     const t = String(veld.value).trim(); if (!t) return 'leeg';
     const m = parseFloat(t.replace(',', '.')), [a, b] = W.schaalPts, L = Math.hypot(b[0]-a[0], b[1]-a[1]);
-    if (!(m > 0) || L < 5) return 'fout';
+    if (!(m > 0) || L < 5){
+      const f = $('#iMeterFout');
+      f.textContent = L < 5 ? 'De twee punten liggen te dicht bij elkaar. Klik op "Opnieuw klikken" en kies twee punten verder uit elkaar.'
+        : `"${t}" is geen lengte. Vul de lengte in meter in, bijvoorbeeld 12,5. Weet je hem niet? Maak het vak leeg en klik op Verder.`;
+      f.hidden = false; veld.focus(); veld.select(); return 'fout';
+    }
     W.mPerPx = m / L; W.schaalM = String(m).replace('.', ','); W.schaalPts = []; return 'ok';
   }
   function maakSchoon(){ W.schoon = W.opt.uit ? null : Herkennen.opschonen(W.recht, W.opt.licht, W.opt.zw, W.opt.kleur); }
@@ -240,7 +247,7 @@ const Inlezen = (() => {
       bezig(true, 'Opschonen…'); await pauze(); maakSchoon(); bezig(false); W.stap = 'schoon'; }
     else if (W.stap === 'schoon'){ W.schaalPts = []; W.stap = 'schaal'; }
     else if (W.stap === 'schaal'){
-      if (schaalUitVeld() === 'fout'){ $('#iMeter').focus(); $('#iMeter').select(); return; }
+      if (schaalUitVeld() === 'fout') return;
       bezig(true, 'Muren zoeken…'); await pauze(); if (W.murenAan) zoekMuren(); bezig(false); W.stap = 'muren'; }
     else if (W.stap === 'muren'){ return afronden(); }
     void i; paneel(); teken();

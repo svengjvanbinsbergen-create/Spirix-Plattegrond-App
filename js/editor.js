@@ -761,13 +761,14 @@ document.addEventListener('keydown', ev => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='s'){ ev.preventDefault(); if (!VIEWMODE) save(); return; }
   if (typing) return;
+  if ((ev.ctrlKey||ev.metaKey) && !ev.altKey && ev.key.toLowerCase()==='a'){ ev.preventDefault();
+    if ($('#home').hidden && $('#printView').hidden && !VIEWMODE && !document.querySelector('dialog[open]')) selectAll(); return; }
   if (!$('#home').hidden) return;
   if (!$('#printView').hidden) { if (ev.key==='Escape') closePrint(); return; }
   if (VIEWMODE) return;
   if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='z'){ ev.preventDefault(); ev.shiftKey?redo():undo(); return; }
   if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='y'){ ev.preventDefault(); redo(); return; }
   if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='d'){ ev.preventDefault(); duplicate(); return; }
-  if ((ev.ctrlKey||ev.metaKey) && !ev.altKey && ev.key.toLowerCase()==='a'){ ev.preventDefault(); selectAll(); return; }
   if (ev.key===' '){ spaceDown=true; ev.preventDefault(); return; }
   if (ev.key==='Alt'){ ev.preventDefault(); }
   if (ev.key==='Escape' && drag && drag.moved && drag.k!=='pan' && undoStack.length){   // slepen afbreken: terug naar hoe het was

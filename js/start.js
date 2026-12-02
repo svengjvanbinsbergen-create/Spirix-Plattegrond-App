@@ -39,7 +39,9 @@
       const el = document.createElement('a'); el.href = URL.createObjectURL(blob); el.download = `plattegrond-${(r.naam || 'project').replace(/[^\w-]+/g, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(el.href), 4000); return;
     }
-    if (a === 'weg'){ if (await vraag(`"${r.naam}" en alle plattegronden erin verwijderen? Dit kan niet ongedaan worden gemaakt. Download eventueel eerst een reservekopie.`, 'Verwijderen', 'Annuleren')){ await Opslag.verwijder(id); lijst(); } }
+    if (a === 'weg'){ if (await vraag(`"${r.naam}" en alle plattegronden erin verwijderen? Dit kan niet ongedaan worden gemaakt. Download eventueel eerst een reservekopie.`, 'Verwijderen', 'Annuleren')){ await Opslag.verwijder(id);
+        try { const k = new BroadcastChannel('spirix-plattegrond'); k.postMessage({id, weg: true}); k.close(); } catch(e){}   // open tekentafels laten weten dat het project weg is
+        lijst(); } }
   }
 
   function gebouwdeelToevoegen(r, bestand){
