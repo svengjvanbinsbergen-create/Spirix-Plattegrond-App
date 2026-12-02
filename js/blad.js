@@ -20,11 +20,12 @@ const BLAD = (() => {
       {type: 'mini', x: 8, y: 27, w: 90, h: 31},
       regel({x: 100, y: 27, w: 97, h: 31, tekst: '{deel}', grootte: 9, hoofdletters: true}),
       {type: 'noord', x: 266, y: 31, w: 22, h: 22},
-      {type: 'kaart', x: 6, y: 60, w: 285, h: 232},
-      {type: 'legenda', x: 10, y: 294, w: 277, h: 27, kolommen: 5, grootte: 3.5},
-      tekst('ongeval', 'WAT TE DOEN\nBIJ EEN ONGEVAL', {x: 0, y: 322, w: 99, h: 74, rechts: true}),
-      tekst('brand', 'WAT TE DOEN\nBIJ BRAND', {x: 99, y: 322, w: 99, h: 74, rechts: true}),
-      tekst('ontruiming', 'WAT TE DOEN\nBIJ ONTRUIMING', {x: 198, y: 322, w: 99, h: 74}),
+      // de teksten krijgen 121 mm hoogte: zo passen de standaardteksten helemaal, op 3,3 mm (passen tot ±3,4 mm)
+      {type: 'kaart', x: 6, y: 60, w: 285, h: 190},
+      {type: 'legenda', x: 10, y: 251, w: 277, h: 22, kolommen: 5, grootte: 3.5},
+      tekst('ongeval', 'WAT TE DOEN\nBIJ EEN ONGEVAL', {x: 0, y: 275, w: 99, h: 121, grootte: 3.3, rechts: true}),
+      tekst('brand', 'WAT TE DOEN\nBIJ BRAND', {x: 99, y: 275, w: 99, h: 121, grootte: 3.3, rechts: true}),
+      tekst('ontruiming', 'WAT TE DOEN\nBIJ ONTRUIMING', {x: 198, y: 275, w: 99, h: 121, grootte: 3.3}),
       regel({x: 0, y: 397, w: 297, h: 11, tekst: '{adres}', grootte: 7, achtergrond: 'hoofd', kleur: '#ffffff'}),
       regel({x: 8, y: 409, w: 180, h: 9, tekst: '{locatie}{vastgesteld}', grootte: 3.4, vet: false, uitlijning: 'links'}),
       regel({x: 190, y: 409, w: 99, h: 9, tekst: 'Revisie {revisie}', grootte: 3.4, vet: false, uitlijning: 'rechts'})
@@ -45,12 +46,13 @@ const BLAD = (() => {
     ])},
     liggend: {naam: 'Liggend: kaart links, teksten rechts', staand: false, maak: () => met([
       regel({x: 0, y: 0, w: 420, h: 18, tekst: 'ONTRUIMINGSPLATTEGROND · {deel}', grootte: 11, achtergrond: 'hoofd', kleur: '#ffffff', hoofdletters: true}),
-      {type: 'kaart', x: 5, y: 22, w: 290, h: 220},
-      {type: 'noord', x: 272, y: 24, w: 20, h: 20},
-      {type: 'legenda', x: 8, y: 244, w: 284, h: 30, kolommen: 4, grootte: 3.3},
-      tekst('ongeval', 'BIJ EEN ONGEVAL', {x: 300, y: 22, w: 120, h: 82, grootte: 3.5, kopGrootte: 5.2}),
-      tekst('brand', 'BIJ BRAND', {x: 300, y: 106, w: 120, h: 82, grootte: 3.5, kopGrootte: 5.2}),
-      tekst('ontruiming', 'BIJ ONTRUIMING', {x: 300, y: 190, w: 120, h: 84, grootte: 3.5, kopGrootte: 5.2}),
+      // tekstkolom 136 mm breed: de standaardteksten passen helemaal, op 3,1 mm (passen tot ±3,2 mm)
+      {type: 'kaart', x: 5, y: 22, w: 275, h: 220},
+      {type: 'noord', x: 257, y: 24, w: 20, h: 20},
+      {type: 'legenda', x: 8, y: 244, w: 270, h: 30, kolommen: 4, grootte: 3.3},
+      tekst('ongeval', 'BIJ EEN ONGEVAL', {x: 284, y: 22, w: 136, h: 90, grootte: 3.1, kopGrootte: 5.2}),
+      tekst('brand', 'BIJ BRAND', {x: 284, y: 114, w: 136, h: 90, grootte: 3.1, kopGrootte: 5.2}),
+      tekst('ontruiming', 'BIJ ONTRUIMING', {x: 284, y: 206, w: 136, h: 68, grootte: 3.1, kopGrootte: 5.2}),
       regel({x: 0, y: 276, w: 420, h: 10, tekst: '{adres}', grootte: 6, achtergrond: 'hoofd', kleur: '#ffffff'}),
       regel({x: 8, y: 287, w: 250, h: 8, tekst: '{locatie}{vastgesteld}', grootte: 3.3, vet: false, uitlijning: 'links'}),
       regel({x: 262, y: 287, w: 150, h: 8, tekst: 'Revisie {revisie}', grootte: 3.3, vet: false, uitlijning: 'rechts'})
@@ -70,6 +72,46 @@ const BLAD = (() => {
       regel({x: 270, y: 287, w: 142, h: 8, tekst: 'Revisie {revisie}', grootte: 3.3, vet: false, uitlijning: 'rechts'})
     ])}
   };
+  /* De vorige standaardindelingen (tot december 2026). Daarin pasten de standaardteksten niet: wat niet paste, viel weg.
+     Een project dat nog precies zo'n indeling heeft, krijgt bij de waarschuwing vóór afdrukken één klik om de nieuwe
+     standaardindeling toe te passen. We schrijven nooit zonder te vragen een indeling om. */
+  const OUD = {
+    onder: () => [
+      regel({x: 0, y: 0, w: 297, h: 24, tekst: 'ONTRUIMINGSPLATTEGROND', grootte: 18, achtergrond: 'hoofd', kleur: '#ffffff'}),
+      {type: 'mini', x: 8, y: 27, w: 90, h: 31},
+      regel({x: 100, y: 27, w: 97, h: 31, tekst: '{deel}', grootte: 9, hoofdletters: true}),
+      {type: 'noord', x: 266, y: 31, w: 22, h: 22},
+      {type: 'kaart', x: 6, y: 60, w: 285, h: 232},
+      {type: 'legenda', x: 10, y: 294, w: 277, h: 27, kolommen: 5, grootte: 3.5},
+      tekst('ongeval', 'WAT TE DOEN\nBIJ EEN ONGEVAL', {x: 0, y: 322, w: 99, h: 74, rechts: true}),
+      tekst('brand', 'WAT TE DOEN\nBIJ BRAND', {x: 99, y: 322, w: 99, h: 74, rechts: true}),
+      tekst('ontruiming', 'WAT TE DOEN\nBIJ ONTRUIMING', {x: 198, y: 322, w: 99, h: 74}),
+      regel({x: 0, y: 397, w: 297, h: 11, tekst: '{adres}', grootte: 7, achtergrond: 'hoofd', kleur: '#ffffff'}),
+      regel({x: 8, y: 409, w: 180, h: 9, tekst: '{locatie}{vastgesteld}', grootte: 3.4, vet: false, uitlijning: 'links'}),
+      regel({x: 190, y: 409, w: 99, h: 9, tekst: 'Revisie {revisie}', grootte: 3.4, vet: false, uitlijning: 'rechts'})
+    ],
+    liggend: () => [
+      regel({x: 0, y: 0, w: 420, h: 18, tekst: 'ONTRUIMINGSPLATTEGROND · {deel}', grootte: 11, achtergrond: 'hoofd', kleur: '#ffffff', hoofdletters: true}),
+      {type: 'kaart', x: 5, y: 22, w: 290, h: 220},
+      {type: 'noord', x: 272, y: 24, w: 20, h: 20},
+      {type: 'legenda', x: 8, y: 244, w: 284, h: 30, kolommen: 4, grootte: 3.3},
+      tekst('ongeval', 'BIJ EEN ONGEVAL', {x: 300, y: 22, w: 120, h: 82, grootte: 3.5, kopGrootte: 5.2}),
+      tekst('brand', 'BIJ BRAND', {x: 300, y: 106, w: 120, h: 82, grootte: 3.5, kopGrootte: 5.2}),
+      tekst('ontruiming', 'BIJ ONTRUIMING', {x: 300, y: 190, w: 120, h: 84, grootte: 3.5, kopGrootte: 5.2}),
+      regel({x: 0, y: 276, w: 420, h: 10, tekst: '{adres}', grootte: 6, achtergrond: 'hoofd', kleur: '#ffffff'}),
+      regel({x: 8, y: 287, w: 250, h: 8, tekst: '{locatie}{vastgesteld}', grootte: 3.3, vet: false, uitlijning: 'links'}),
+      regel({x: 262, y: 287, w: 150, h: 8, tekst: 'Revisie {revisie}', grootte: 3.3, vet: false, uitlijning: 'rechts'})
+    ]
+  };
+  // vaste volgorde van sleutels, zodat de vergelijking niet afhangt van hoe het bewaard is
+  const vast = v => Array.isArray(v) ? v.map(vast) : v && typeof v === 'object' ? Object.keys(v).sort().reduce((o, k) => (o[k] = vast(v[k]), o), {}) : v;
+  const zonderId = l => JSON.stringify(vast(l.map(b => { const c = Object.assign({}, b); delete c.id; return c; })));
+  // heeft dit blad nog ongewijzigd een oude standaardindeling? Dan de naam van die indeling, anders null
+  function oudeStandaard(T){
+    const k = T && T.voorbeeld;
+    if (!OUD[k] || !Array.isArray(T.blokken) || !!T.staand !== !!VOORBEELDEN[k].staand) return null;
+    return zonderId(T.blokken) === zonderId(OUD[k]()) ? k : null;
+  }
   function nieuwSjabloon(soort, cal){
     const V = VOORBEELDEN[soort] || VOORBEELDEN.onder;
     return {v: 1, voorbeeld: soort, staand: V.staand, hoofdkleur: cal ? BW_ROOD : ISO_GROEN, lettertype: 'Arial', blokken: V.maak()};
@@ -422,11 +464,19 @@ const BLAD = (() => {
   async function magAfdrukken(){
     const cal = isCal(), fout = overloop(pagesFor(printSel), cal);
     if (!fout.length) return true;
+    const T = sjabloon(cal), oud = oudeStandaard(T);
     const k = await vraag(`<p style="margin:0 0 10px;line-height:1.45"><b>Niet alle tekst past op het blad.</b> Wat niet past, valt weg op de afdruk en in de PDF:</p>
       <ul style="margin:0 0 10px;padding-left:20px;line-height:1.5">${fout.map(f => `<li>${esc(f.naam)}</li>`).join('')}</ul>
+      ${oud ? `<p style="margin:0 0 8px;line-height:1.45">Dit blad heeft nog de oude standaardindeling "${esc(VOORBEELDEN[oud].naam)}". In de nieuwe passen de standaardteksten wel. Je kleur en lettertype blijven; ongedaan maken kan met Ctrl+Z.</p>` : ''}
       <p style="margin:0;line-height:1.45">Kies <b>Indeling aanpassen</b> en dan <b>Automatisch passend</b>, of maak het vak groter.</p>`,
-      [['toch', 'Toch afdrukken'], ['pas', 'Indeling aanpassen', true]]);
+      [['toch', 'Toch afdrukken'], ['pas', 'Indeling aanpassen', !oud], ...(oud ? [['standaard', 'Standaardindeling opnieuw toepassen', true]] : [])]);
     if (k === 'pas'){ if (!B.bewerken) aanUit(true); sel = fout[0].b.id; teken(); }
+    if (k === 'standaard'){
+      const voor = snapshot(), n = nieuwSjabloon(oud, cal); n.hoofdkleur = T.hoofdkleur; n.lettertype = T.lettertype;
+      DATA.settings.blad[cal ? 'cal' : 'ontr'] = n; sel = null; stapAls(voor); renderPrint();
+      const nog = overloop(pagesFor(printSel), cal);
+      melding(nog.length ? 'Standaardindeling toegepast, maar nog niet alle tekst past (rood omrand).' : 'Standaardindeling toegepast: alle tekst past. Bekijk het blad en druk dan af.');
+    }
     return k === 'toch';
   }
   function aanUit(aan){
@@ -454,8 +504,8 @@ const BLAD = (() => {
     $('#printView').insertAdjacentHTML('beforeend', '<aside id="bwPaneel" class="bw-paneel"></aside>');
     $('#pvBack').addEventListener('click', () => { if (B.bewerken) aanUit(false); });
     document.addEventListener('keydown', ev => {
-      if (!B.bewerken || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
-      // Ongedaan maken / opnieuw voor de indeling (de tekentafel zelf luistert niet zolang het afdrukscherm open is)
+      if ($('#printView').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.querySelector('dialog[open]')) return;
+      // Ongedaan maken / opnieuw voor de indeling, ook in het gewone afdrukscherm (de tekentafel luistert niet zolang het afdrukscherm open is)
       const ctrl = ev.ctrlKey || ev.metaKey, k = ev.key.toLowerCase();
       if (ctrl && (k === 'z' || k === 'y')){
         ev.preventDefault(); ev.stopImmediatePropagation();
@@ -463,9 +513,10 @@ const BLAD = (() => {
         if (!stapel.length || !INDELING.has(stapel[stapel.length - 1])){ melding(terug ? 'Er is niets meer ongedaan te maken in de indeling.' : 'Er is niets opnieuw te doen in de indeling.'); return; }
         if (terug){ undo(); merk(redoStack[redoStack.length - 1]); } else { redo(); merk(undoStack[undoStack.length - 1]); }
         if (sel && !blok(sel)) sel = null;
-        teken(); return;
+        if (B.bewerken) teken(); else renderPrint();
+        return;
       }
-      if (!sel) return;
+      if (!B.bewerken || !sel) return;
       const b = blok(sel); if (!b) return;
       const st = ev.shiftKey ? 10 : 1, d = {ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st]}[ev.key];
       if (d){ ev.preventDefault(); ev.stopImmediatePropagation(); pushUndo(); b.x += d[0]; b.y += d[1]; markDirty(); teken(); }
@@ -475,5 +526,8 @@ const BLAD = (() => {
     void top;
   })();
   B.sjabloon = sjabloon; B.bladHTML = bladHTML;
+  // welke blokken passen niet (namen), voor alle bladen van de ontruimings- of brandweerversie; ook handig om te testen
+  B.pastNiet = cal => overloop(alleBladen(!!cal), !!cal).map(f => f.naam);
+  B.nieuwSjabloon = nieuwSjabloon; B.VOORBEELDEN = VOORBEELDEN;
   return B;
 })();
