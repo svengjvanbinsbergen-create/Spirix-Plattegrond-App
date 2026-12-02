@@ -531,7 +531,7 @@ function partInner(p, th, opt){
   return h;
 }
 function ubzhSVG(o, th, ed, isSel){
-  const fs = SZ()*(ed?0.62:0.95), txt = ed ? o.name : 'U bevindt zich hier';
+  const fs = SZ()*(ed?0.62:0.95), txt = ed ? o.name : (DATA.settings.engels ? 'U bevindt zich hier · You are here' : 'U bevindt zich hier');
   const w = fs*0.56*txt.length + fs*1.4, hh = fs*1.75;
   const pos = o.lab || 'onder'; const off = SZ()*2.2;
   // positie label t.o.v. punt (in paginarichting)
@@ -2971,8 +2971,9 @@ function northSVG(a){ return `<svg viewBox="-50 -50 100 100" class="nrd"><circle
 function rotImgSVG(href,w,h,th){ const [x,y,vw,vh]=rotBox(w,h,th); return `<svg viewBox="${x} ${y} ${vw} ${vh}" preserveAspectRatio="xMinYMid meet"><g transform="rotate(${th} ${w/2} ${h/2})"><image href="${href}" width="${w}" height="${h}"/></g></svg>`; }
 function legendHTML(p){
   const types = ORDER.filter(t=>p.symbols.some(s=>s.t===t));
-  let h = types.map(t=>`<div>${iconSVG(t)}<span>${esc(ICONS[t].n)}</span></div>`).join('');
-  h += `<div>${routeLegendSVG()}<span>Vluchtrichting</span></div>`;
+  const en = t => typeof legEn === 'function' ? legEn(t) : '';
+  let h = types.map(t=>`<div>${iconSVG(t)}<span>${esc(ICONS[t].n)}${en(t)}</span></div>`).join('');
+  h += `<div>${routeLegendSVG()}<span>Vluchtrichting${en('route')}</span></div>`;
   for (const kk of LINE_ORDER) if (LINE_K[kk].leg && p.walls && p.walls.segs.some(z=>z.k===kk)) h += `<div><svg viewBox="0 0 46 20">${linesInner({nodes:[{id:'a',x:2,y:10},{id:'b',x:44,y:10}], segs:[{id:'s',a:'a',b:'b',k:kk}]}, false).replace(/stroke-width="([\d.]+)"/g,(m,v)=>`stroke-width="${r1(v*0.55)}"`)}</svg><span>${LINE_K[kk].n}</span></div>`;
   if ((p.legendExtra||[]).includes('atex') || p.areas.some(a=>a.t==='atex')) h += `<div>${atexLegendSVG()}<span>Atex-zone</span></div>`;
   return h;

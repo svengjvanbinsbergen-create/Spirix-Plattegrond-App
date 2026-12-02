@@ -219,6 +219,14 @@ const OPTIONAL = ['walls','openings','objects','scale','routeWidth','ulAlpha','c
     ("""      p.underlay=url||rd.result; p.ref=url||rd.result; delete p.ulAlpha; if (url) p.underlayUrl=url; p.w=img.naturalWidth; p.h=img.naturalHeight; markDirty(); fit(); render(); };""",
      """      ulInit(p); UL[p.id].push({src:url||rd.result, url}); p._ulv=UL[p.id].length-1;
       p.underlay=url||rd.result; p.ref=url||rd.result; delete p.ulAlpha; if (url) p.underlayUrl=url; else delete p.underlayUrl; p.w=img.naturalWidth; p.h=img.naturalHeight; markDirty(); fit(); render(); };"""),
+    # 13. tweetalig blad (NL/EN): "U bevindt zich hier · You are here" en Engelse namen in de legenda (blad.js: legEn)
+    ("""  const fs = SZ()*(ed?0.62:0.95), txt = ed ? o.name : 'U bevindt zich hier';""",
+     """  const fs = SZ()*(ed?0.62:0.95), txt = ed ? o.name : (DATA.settings.engels ? 'U bevindt zich hier · You are here' : 'U bevindt zich hier');"""),
+    ("""  let h = types.map(t=>`<div>${iconSVG(t)}<span>${esc(ICONS[t].n)}</span></div>`).join('');
+  h += `<div>${routeLegendSVG()}<span>Vluchtrichting</span></div>`;""",
+     """  const en = t => typeof legEn === 'function' ? legEn(t) : '';
+  let h = types.map(t=>`<div>${iconSVG(t)}<span>${esc(ICONS[t].n)}${en(t)}</span></div>`).join('');
+  h += `<div>${routeLegendSVG()}<span>Vluchtrichting${en('route')}</span></div>`;"""),
 ]
 
 

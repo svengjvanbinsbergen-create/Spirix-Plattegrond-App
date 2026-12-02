@@ -126,6 +126,16 @@ const BLAD = (() => {
 
   /* ---------- een blad tekenen ---------- */
   const FONTS = {Arial: 'Arial,Helvetica,sans-serif', Verdana: 'Verdana,Geneva,sans-serif', Nunito: 'Nunito,Arial,sans-serif', Georgia: 'Georgia,serif'};
+  /* tweetalig blad (Instellingen van het blad: "Ook in het Engels"): voor internationale medewerkers en bezoekers.
+     Titel, legenda en "U bevindt zich hier · You are here". De teksten (en hun kopjes) blijven zoals je ze schrijft: een Engelse
+     regel erbij zou ze niet meer laten passen; schrijf ze zo nodig zelf tweetalig in Instellingen. */
+  const EN = {nooduitgang: 'Emergency exit', uitgang: 'Exit', verzamelplaats: 'Assembly point', noodontgrendeling: 'Emergency door release',
+    brandblusser: 'Fire extinguisher', co2: 'CO2 extinguisher', slanghaspel: 'Fire hose reel', blusdeken: 'Fire blanket', brandmelder: 'Fire alarm call point',
+    brandweerkluis: 'Fire service key box', ehbo: 'First aid', aed: 'AED (defibrillator)', oogdouche: 'Eye wash', douche: 'Emergency shower', brancard: 'Stretcher',
+    afsluiter_gas: 'Gas shut-off', afsluiter_water: 'Water shut-off', elektra: 'Main electrical switch', neon: 'Neon emergency switch', cv: 'Heating emergency switch',
+    gas: 'Gas cylinders', zuurstof: 'Oxygen', bhv_knop: 'Emergency alarm button', route: 'Escape route'};
+  const engels = () => !!(DATA.settings && DATA.settings.engels);
+  window.legEn = t => engels() && EN[t] ? ` <i class="en">/ ${esc(EN[t])}</i>` : '';
   function kleurVan(T, c){ return c === 'hoofd' ? T.hoofdkleur : c || ''; }
   function vul(t, p, o, cal){
     const S = DATA.settings;
@@ -159,6 +169,11 @@ const BLAD = (() => {
       case 'regel': {
         // geen revisiedatum: geen los woord "Revisie" (een plan uit de vorige versie drukt af zoals het daar deed)
         let t = vul(b.tekst, p, o, cal); if (/^\s*Revisie\s*$/i.test(t) && !Revisie.van(DATA.settings).oud) t = ''; if (b.hoofdletters) t = t.toUpperCase();
+        // tweetalig: de titel krijgt "EVACUATION PLAN" (een losse titel eronder, kleiner; een titel met meer erin, ernaast)
+        if (!cal && engels() && /^\s*ontruimingsplattegrond/i.test(t)){
+          if (/^\s*ontruimingsplattegrond\s*$/i.test(t)) return `<div class="bk-regel" style="flex-direction:column;line-height:1.02;font-size:${(b.grootte || 6) * 0.74}mm;font-weight:${b.vet ? 700 : 400};color:${esc(b.kleur || '#111')};text-align:center;justify-content:center"><span>${esc(t)}</span><span class="en" style="font-size:.56em;letter-spacing:.04em">EVACUATION PLAN</span></div>`;
+          t = t.replace(/^(\s*ontruimingsplattegrond)/i, '$1 / ' + (b.hoofdletters || /^\s*ONTRUIMINGS/.test(t) ? 'EVACUATION PLAN' : 'Evacuation plan'));
+        }
         return `<div class="bk-regel" style="font-size:${b.grootte || 6}mm;font-weight:${b.vet ? 700 : 400};text-align:${{links: 'left', rechts: 'right'}[b.uitlijning] || 'center'};justify-content:${{links: 'flex-start', rechts: 'flex-end'}[b.uitlijning] || 'center'};color:${esc(b.kleur || '#111')}">${esc(t)}</div>`; }
       case 'logo': return b.beeld ? `<img src="${esc(b.beeld)}" alt="">` : (BLAD.bewerken ? '<div class="bk-leeg">Logo of afbeelding<br><small>kies rechts een bestand</small></div>' : '');
       case 'tabel': {
@@ -569,6 +584,7 @@ const BLAD = (() => {
       <div class="bw-rij"><div class="seg" id="bwStand"><button data-s="1" class="${T.staand ? 'on' : ''}">Staand</button><button data-s="0" class="${T.staand ? '' : 'on'}">Liggend</button></div></div>
       <div class="bw-rij">${kleurVeld('bwKleur', T.hoofdkleur, 'Hoofdkleur')}
       <label class="bw-f"><span>Lettertype</span><select id="bwFont">${Object.keys(FONTS).map(f => `<option ${f === T.lettertype ? 'selected' : ''}>${f}</option>`).join('')}</select></label></div>
+      ${cal ? '' : `<label class="check bw-en"><input type="checkbox" id="bwEngels" ${engels() ? 'checked' : ''}> <span>Ook in het Engels<br><small class="muted">Titel, legenda en "U bevindt zich hier · You are here", voor wie geen Nederlands leest. De teksten schrijf je zelf (Instellingen).</small></span></label>`}
       <p class="muted">Groen is de kleur voor vluchten (NEN-ISO 7010), rood voor brand. Kies je een andere kleur, houd het dan goed leesbaar.</p>
       <label class="bw-f"><span>Blok toevoegen</span><select id="bwNieuw"><option value="">Kies…</option>${Object.entries(NAMEN).filter(([k]) => k !== 'tabel' || cal).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div>`;
     if (b){
@@ -624,6 +640,7 @@ const BLAD = (() => {
       for (const q of T.blokken){ q.x = Math.round(q.x*fx); q.w = Math.round(q.w*fx); q.y = Math.round(q.y*fy); q.h = Math.round(q.h*fy); } }));
     on('bwKleur', 'onchange', e => wijzig(() => { T.hoofdkleur = e.target.value; }));
     on('bwFont', 'onchange', e => wijzig(() => { T.lettertype = e.target.value; }));
+    on('bwEngels', 'onchange', e => wijzig(() => { if (e.target.checked) DATA.settings.engels = true; else delete DATA.settings.engels; }));
     on('bwNieuw', 'onchange', e => { const t = e.target.value; if (!t) return; wijzig(() => {
       const [W, H] = maat(T), n = {id: uid('b'), type: t, x: Math.round(W/2 - 40), y: Math.round(H/2 - 20), w: 80, h: 40};
       if (t === 'tekst') Object.assign(n, {bron: 'eigen', kop: 'NIEUWE TEKST', eigen: 'Typ hier je tekst.', grootte: 4, kopGrootte: 6, kolommen: 1, kopTonen: true, h: 60});
