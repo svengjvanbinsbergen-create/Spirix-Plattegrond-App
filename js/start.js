@@ -37,7 +37,10 @@
   let sorteer = 'recent'; try { const v = localStorage.getItem(SORT); sorteer = v === 'naam' || v === 'status' ? v : 'recent'; } catch(e){}
   // groeperen per klant (de bedrijfsnaam op de plattegronden), zoals Linear en Notion: kopjes die je dichtklapt (blijft bewaard)
   let groep = 'geen', dicht = new Set(); try { groep = localStorage.getItem(GROEP) === 'klant' ? 'klant' : 'geen'; dicht = new Set(JSON.parse(localStorage.getItem(DICHT) || '[]')); } catch(e){}
-  const klantVan = r => String(inst(r).bedrijf || '').trim() || naamVan(r);
+  // de klant: de bedrijfsnaam op de plattegronden (zonder bedrijfsnaam: "Zonder klant", niet de projectnaam).
+  // Hoofdletters, accenten en spaties tellen niet mee voor wie bij wie hoort; het kopje toont de meest gebruikte schrijfwijze.
+  const klantVan = r => String(inst(r).bedrijf || '').replace(/\s+/g, ' ').trim();
+  const ZONDER = 'Zonder klant';
   let weergave = 'raster'; try { weergave = localStorage.getItem(WEERGAVE) === 'lijst' ? 'lijst' : 'raster'; } catch(e){}
   $('#sorteer').value = sorteer; $('#groep').value = groep;
   const dagenOver = r => Math.max(0, DAGEN - Math.floor((Date.now() - new Date(r.prullenbak).getTime()) / 864e5));
@@ -101,13 +104,18 @@
     let zicht = 0;
     const groepen = new Map();
     if (groep === 'klant' && !inBak){
-      for (const r of volgorde){ const naam = klantVan(r), key = plat(naam); if (!groepen.has(key)) groepen.set(key, {naam, l: []}); groepen.get(key).l.push(r); }
-      // volgorde van de klanten: A–Z, of (laatst gewijzigd) de klant met het laatst gewijzigde project bovenaan
+      for (const r of volgorde){ const naam = klantVan(r), key = naam ? plat(naam) : '';
+        if (!groepen.has(key)) groepen.set(key, {naam: naam || ZONDER, l: [], tel: new Map()}); const g = groepen.get(key); g.l.push(r);
+        if (naam) g.tel.set(naam, (g.tel.get(naam) || 0) + 1); }
+      // meest gebruikte schrijfwijze (bij gelijk aantal: die bovenaan in de huidige sortering)
+      for (const g of groepen.values()){ let best = 0; for (const [n, c] of g.tel) if (c > best){ best = c; g.naam = n; } }
+      // volgorde van de klanten: A–Z, of (laatst gewijzigd) de klant met het laatst gewijzigde project bovenaan; "Zonder klant" onderaan
       const gl = [...groepen.entries()]; if (sorteer !== 'recent') gl.sort((a, b) => abc(a[1].naam, b[1].naam));
+      gl.sort((a, b) => (a[0] === '') - (b[0] === ''));
       for (const [key, g] of gl){
         const treffers = g.l.filter(past), open = !!q || !dicht.has(key), concept = g.l.filter(r => Revisie.van(inst(r)).status !== 'vastgesteld').length;
         const kop = document.createElement('div'); kop.className = 'groep'; kop.dataset.k = key; kop.hidden = !treffers.length;
-        kop.innerHTML = `<button type="button" class="gknop" aria-expanded="${open}"${q ? ' disabled' : ''} title="${q ? 'Tijdens zoeken staan alle klanten open' : open ? 'Dichtklappen (pijltje links)' : 'Openklappen (pijltje rechts)'}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="gnaam">${esc(g.naam)}</span><span class="gaantal">${q ? `${treffers.length} van ${g.l.length}` : g.l.length} project${(q ? g.l.length : g.l.length) === 1 ? '' : 'en'}</span>${concept ? `<span class="gconcept">${concept} concept</span>` : ''}</button>`;
+        kop.innerHTML = `<button type="button" class="gknop" aria-expanded="${open}"${q ? ' disabled' : ''} title="${q ? 'Tijdens zoeken staan alle klanten open' : open ? 'Dichtklappen (pijltje links)' : 'Openklappen (pijltje rechts)'}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="gnaam${key ? '' : ' zonder'}"${key ? '' : ' title="Projecten zonder bedrijfsnaam (vul die in de tekentafel in bij Instellingen)"'}>${esc(g.naam)}</span><span class="gaantal">${q ? `${treffers.length} van ${g.l.length}` : g.l.length} project${(q ? g.l.length : g.l.length) === 1 ? '' : 'en'}</span>${concept ? `<span class="gconcept">${concept} concept</span>` : ''}</button>`;
         L.appendChild(kop);
         for (const r of g.l){ const k = kaart(r.id); if (!k) continue; const ja = treffers.includes(r); k.hidden = !ja || !open; if (ja) zicht++; L.appendChild(k); }
       }
@@ -117,7 +125,7 @@
       L.appendChild(k);
     }
     L.classList.toggle('gegroepeerd', groepen.size > 0);
-    $('#aantal').textContent = (q ? `${zicht} van ${n}` : String(n)) + (groepen.size ? ` · ${groepen.size} klant${groepen.size === 1 ? '' : 'en'}` : '');
+    $('#aantal').textContent = (q ? `${zicht} van ${n}` : String(n)) + (groepen.size ? (k => ` · ${k} klant${k === 1 ? '' : 'en'}`)([...groepen.keys()].filter(Boolean).length) : '');
     $('#geenTreffers').hidden = !(n && q && !zicht);
     if (n && q && !zicht) $('#geenTekst').textContent = `Geen projecten gevonden voor "${$('#zoek').value.trim()}"${inBak ? ' in de prullenbak' : ''}. Zoeken gaat op naam, adres, bedrijf en gebouwdeel.`;
   }

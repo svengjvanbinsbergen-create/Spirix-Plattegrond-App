@@ -38,6 +38,8 @@ async function zaai(ctx, basis){
       const d = new Date(Date.UTC(2026, 10, 1, 9, 0) + i * 3600e3).toISOString();
       const data = leegProjectData(`${klant} – vestiging ${Math.floor(i / K) + 1}`, `Straat ${i}, ${plaatsen[i % 5]}`); data.settings.bedrijf = klant;
       data.parts = [nieuwDeel({ id: 'd' + i, name: 'Begane grond', underlay: beeld(i), locations: [{ id: 'o1', name: 'Hal', x: 10, y: 10 }] })];
+      if (i === 0) data.settings.bedrijf = '  bakkerij  de VRIES 1 ';   // andere schrijfwijze: hoort bij dezelfde klant
+      if (i === 1 || i === 2) data.settings.bedrijf = '';            // geen bedrijfsnaam: "Zonder klant"
       if (i % 2){ data.settings.revisie = { status: 'vastgesteld', datum: '2026-11-15', versie: 2 }; data.settings.vastgesteld = 'QHSE'; data.settings.revisie.hash = Revisie.hash(data); }
       recs.push({ id: 'p' + i, naam: data.settings.bedrijf + ' – vestiging ' + (Math.floor(i / K) + 1), adres: `Straat ${i}, ${plaatsen[i % 5]}`, gemaakt: d, gewijzigd: d, stempel: 's' + i, schema: 2, data });
     }
@@ -72,11 +74,18 @@ async function scenario(br, basis, W, H, shots, eerste){
   await pg.selectOption('#groep', 'klant'); await wacht(pg);
   let o = await pg.evaluate(() => ({ kop: [...document.querySelectorAll('#lijst .groep')].map(g => g.querySelector('.gnaam').textContent), aantal: document.getElementById('aantal').textContent,
     eerste: document.querySelector('#lijst .groep .gaantal').textContent, concept: (document.querySelector('#lijst .groep .gconcept') || {}).textContent }));
-  ok(o.kop.length === KLANTEN && o.aantal === `${PROJECTEN} · ${KLANTEN} klanten`, 'per klant: 40 kopjes, en "150 · 40 klanten"', o.aantal);
+  ok(o.kop.length === KLANTEN + 1 && o.aantal === `${PROJECTEN} · ${KLANTEN} klanten`, 'per klant: 40 klanten plus "Zonder klant", en "150 · 40 klanten"', o.aantal);
   ok(/ 30$/.test(o.kop[0]) && /^\d+ projecten$/.test(o.eerste), 'laatst gewijzigd: de klant met het laatst gewijzigde project bovenaan, met het aantal projecten', o);
-  ok(await pg.evaluate(() => { const l = [...document.querySelectorAll('#lijst > *')]; let k = null; return l.every(e => { if (e.classList.contains('groep')){ k = e.querySelector('.gnaam').textContent; return true; } return document.querySelector('.proj[data-id="' + e.dataset.id + '"] .pnaam') && e.querySelector('.pnaam').textContent.startsWith(k); }); }), 'elk project staat onder zijn eigen klant');
+  ok(await pg.evaluate(() => { const l = [...document.querySelectorAll('#lijst > *')], n = t => t.replace(/\s+/g, ' ').trim().toLowerCase(); let k = null; return l.every(e => { if (e.classList.contains('groep')){ k = e.querySelector('.gnaam').textContent; return true; } return k === 'Zonder klant' || n(e.querySelector('.pnaam').textContent).startsWith(n(k)); }); }), 'elk project staat onder zijn eigen klant');
+
+  o = await pg.evaluate(() => { const g = [...document.querySelectorAll('#lijst .groep')], z = g.find(x => x.querySelector('.gnaam').textContent === 'Zonder klant'), b = g.filter(x => /bakkerij de vries 1$/i.test(x.querySelector('.gnaam').textContent));
+    const leden = k => { const n = []; let e = k.nextElementSibling; while (e && !e.classList.contains('groep')){ n.push(e.dataset.id); e = e.nextElementSibling; } return n; };
+    return { laatst: g[g.length - 1] === z, zonder: z && leden(z).sort(), bakker: b.map(x => x.querySelector('.gnaam').textContent), bleden: b[0] && leden(b[0]).length }; });
+  ok(o.laatst && JSON.stringify(o.zonder) === '["p1","p2"]', 'zonder bedrijfsnaam: samen in "Zonder klant" (onderaan), niet onder de projectnaam', o);
+  ok(o.bakker.length === 1 && o.bakker[0] === 'Bakkerij De Vries 1' && o.bleden === 4, 'andere hoofdletters en spaties: dezelfde klant, kopje in de meest gebruikte schrijfwijze', o);
   await pg.selectOption('#sorteer', 'naam'); await wacht(pg);
   o = await pg.evaluate(() => [...document.querySelectorAll('#lijst .groep .gnaam')].map(e => e.textContent));
+  ok(o[o.length - 1] === 'Zonder klant', 'A–Z: "Zonder klant" blijft onderaan'); o = o.filter(x => x !== 'Zonder klant');
   const abc = o.slice().sort((a, b) => a.localeCompare(b, 'nl', { numeric: true, sensitivity: 'base' }));
   ok(JSON.stringify(o) === JSON.stringify(abc), 'sorteren op naam: klanten A–Z (Aannemer Bouma 8 vóór Aannemer Bouma 16)', o.slice(0, 4));
   await shot('per-klant');
