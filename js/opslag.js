@@ -164,10 +164,11 @@ const Revisie = {
     return Revisie._cyrb(JSON.stringify({s: Revisie._canon(d.settings || {}, 'settings') || null, p: (d.parts || []).map(p => Revisie._canon(p, 'part') || null)}));
   },
   // klopt de inhoud nog met wat er is vastgesteld? Zo niet: concept, volgende versie. Geeft true als het veranderde.
-  // Zonder vingerafdruk (plan uit de vorige versie): de huidige inhoud is wat er is vastgesteld.
+  // Zonder vingerafdruk: alleen een plan uit de vorige versie (oud) neemt de huidige inhoud als vastgesteld aan; elk ander
+  // "vastgesteld" zonder vingerafdruk (bijv. een met de hand bewerkte reservekopie) is niet aantoonbaar vastgesteld: concept.
   controleer(data){
     const s = data && data.settings; if (!s || !s.revisie || s.revisie.status !== 'vastgesteld') return false;
-    if (!s.revisie.hash){ s.revisie.hash = Revisie.hash(data); return false; }
+    if (!s.revisie.hash){ if (s.revisie.oud){ s.revisie.hash = Revisie.hash(data); return false; } s.revisie = Revisie.naWijziging(s); return true; }
     if (Revisie.hash(data) === s.revisie.hash) return false;
     s.revisie = Revisie.naWijziging(s); return true;
   },
@@ -196,7 +197,10 @@ const Revisie = {
   },
   dag(d){ if (!d) return ''; try { return new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', {day: 'numeric', month: 'long', year: 'numeric'}); } catch(e){ return d; } },
   // korte tekst voor een label: "Vastgesteld · versie 3" of "Concept · versie 4"
-  label(s){ const v = Revisie.van(s); return v.status === 'vastgesteld' ? `Vastgesteld · versie ${v.versie}` : `Concept${v.versie ? ' · versie ' + v.versie : ''}`; },
+  label(s){ const v = Revisie.van(s); return v.status === 'vastgesteld' ? `Vastgesteld${v.oud ? ' (overgenomen)' : ''} · versie ${v.versie}` : `Concept${v.versie ? ' · versie ' + v.versie : ''}`; },
+  // uitleg bij een plan uit de vorige versie: eerlijk zeggen waar "vastgesteld" vandaan komt
+  overgenomenUitleg(s){ const door = String(s && s.vastgesteld || '').trim();
+    return `Overgenomen uit de vorige versie van de app${door ? ', waar "vastgesteld door ' + door + '" was ingevuld' : ''}. Nog niet in deze versie vastgesteld: stel het vast om datum en versie vast te leggen. Wijzig je het plan, dan wordt het concept.`; },
   // komt er op het blad een conceptmarkering (en een vraag vóór afdrukken)? Niet bij vastgesteld, en niet bij een plan uit de
   // vorige versie dat daar nooit een status had (dat drukt af zoals het altijd deed, tot iemand een status kiest)
   markeren(s){ const v = Revisie.van(s); return v.status === 'concept' && !v.oud; },

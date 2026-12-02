@@ -31,7 +31,7 @@ async function zaai(ctx, basis){
       d.walls = { nodes: [{ id: 'a', x: 200, y: 200 }, { id: 'b', x: 1400, y: 200 }, { id: 'c', x: 1400, y: 800 }, { id: 'd', x: 200, y: 800 }], segs: [{ id: 's1', a: 'a', b: 'b', t: 18 }, { id: 's2', a: 'b', b: 'c', t: 18 }, { id: 's3', a: 'c', b: 'd', t: 18 }, { id: 's4', a: 'd', b: 'a', t: 18 }] };
       d.symbols = [{ id: 'y1', t: 'brandblusser', x: 400, y: 400 }]; d.locations = [{ id: 'o1', name: 'Kantine', x: 900, y: 600, rot: 0, lab: 'onder' }]; return d; };
     const a = leegProjectData('Zuivelfabriek Frico', 'Industrieweg 2, Leeuwarden'); a.parts = [deel('da')];
-    a.settings.revisie = { status: 'vastgesteld', datum: '2026-11-15', versie: 3, t: '2026-11-15T10:00:00.000Z' }; a.settings.vastgesteld = 'QHSE-manager J. de Boer';
+    a.settings.revisie = { status: 'vastgesteld', datum: '2026-11-15', versie: 3, t: '2026-11-15T10:00:00.000Z' }; a.settings.vastgesteld = 'QHSE-manager J. de Boer'; a.settings.revisie.hash = Revisie.hash(a);
     const b = leegProjectData('Garage Hoekstra', 'Industrieweg 3, Sneek'); b.parts = [deel('db')]; b.settings.vastgesteld = 'Directie';   // concept, wel een naam ingevuld
     const r = indexedDB.open('spirix-plattegrond', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('projecten', { keyPath: 'id' });

@@ -81,6 +81,14 @@ async function open(ctx, basis, id, pfouten){
       ok(/^Concept versie 4\b/.test(k), 'inhoud buiten de app om veranderd: bij openen Concept versie 4', k);
       const e = await open(ctx, basis, 'v6', pfouten); ok(await pil(e) === 'Concept v4', 'ook in de tekentafel'); await e.close(); }
 
+    console.log('== vastgesteld zonder vingerafdruk (bijv. een met de hand bewerkte reservekopie)');
+    { await st.evaluate(async () => { const r = await Opslag.lees('v6'); r.data.settings.revisie = { status: 'vastgesteld', versie: 8, laatste: 8, datum: '2026-01-01' }; r.id = 'hand'; r.naam = 'Handwerk'; delete r.stempel;
+        await new Promise(res => { const q = indexedDB.open('spirix-plattegrond', 1); q.onsuccess = () => { const t = q.result.transaction('projecten', 'readwrite'); t.objectStore('projecten').put(r); t.oncomplete = () => { q.result.close(); res(); }; }; }); });
+      await st.reload(); await st.waitForTimeout(300);
+      const k = await st.evaluate(() => document.querySelector('.proj[data-id="hand"] .pstatus').textContent.replace(/\s+/g, ' ').trim());
+      ok(/^Concept versie 9\b/.test(k), 'geen vingerafdruk en niet uit de vorige versie: niet aantoonbaar vastgesteld, dus Concept versie 9', k);
+      await st.evaluate(() => Opslag.verwijder('hand')); }
+
     console.log('== 1. gebouwdeel toevoegen via het startscherm');
     { await st.bringToFront();
       // zelfde weg als "+ Gebouwdeel toevoegen" op het startscherm (start.js gebouwdeelToevoegen): opnieuw lezen, deel erbij, bewaren

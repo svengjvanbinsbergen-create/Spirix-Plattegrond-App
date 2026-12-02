@@ -31,7 +31,7 @@
   function statusHTML(r){
     const v = Revisie.van(inst(r)), door = String(inst(r).vastgesteld || '').trim();
     if (v.status !== 'vastgesteld') return `<span class="badge b-verbeter">Concept</span>${v.versie ? ` <span class="s">versie ${esc(v.versie)} in bewerking</span>` : ''}`;
-    return `<span class="badge b-goed">Vastgesteld</span> <span class="s">versie ${esc(v.versie)}${v.datum ? ' · ' + esc(Revisie.dag(v.datum)) : ''}${door ? ' · ' + esc(door) : ''}</span>`;
+    return `<span class="badge b-goed"${v.oud ? ` title="${esc(Revisie.overgenomenUitleg(inst(r)))}"` : ''}>Vastgesteld${v.oud ? ' (overgenomen)' : ''}</span> <span class="s">versie ${esc(v.versie)}${v.datum ? ' · ' + esc(Revisie.dag(v.datum)) : ''}${door ? ' · ' + esc(door) : ''}</span>`;
   }
   let alle = [], bak = [], inBak = false;
   let sorteer = 'recent'; try { sorteer = localStorage.getItem(SORT) === 'naam' ? 'naam' : 'recent'; } catch(e){}

@@ -48,7 +48,7 @@ async function zaai(ctx, basis, aantal, extra = true){
         return { id, naam, adres, gemaakt: d, gewijzigd: d, stempel: 's' + i, data }; };
       lijst.slice(0, aantal).forEach(([naam, adres, delen], i) => {
         const rec = maak('k' + i, naam, adres, delen, i);
-        if (i === 1){ rec.data.settings.revisie = { status: 'vastgesteld', datum: '2026-11-15', versie: 3 }; rec.data.settings.vastgesteld = 'QHSE-manager'; }
+        if (i === 1){ rec.data.settings.revisie = { status: 'vastgesteld', datum: '2026-11-15', versie: 3 }; rec.data.settings.vastgesteld = 'QHSE-manager'; rec.data.settings.revisie.hash = Revisie.hash(rec.data); }
         s.put(rec);
       });
       if (extra && aantal){
