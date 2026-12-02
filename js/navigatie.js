@@ -3,16 +3,19 @@
    Draait na js/editor.js (en js/blad.js) en gebruikt diens functies en variabelen; de haakjes in de tekentafel zelf staan in
    tools/editor_reparaties.py (punt 7).
    - Touchpad: twee vingers schuiven = kaart verschuiven; knijpen of Ctrl+scrollen = zoomen rond de aanwijzer.
-   - Muiswiel: zoomt rond de aanwijzer (zoals altijd in deze app); Shift+wiel schuift opzij.
+   - Muiswiel: zoomt rond de aanwijzer (zoals altijd in deze app; in het zoommenu om te zetten naar schuiven); Shift+wiel schuift opzij.
+   - Tablet: een vinger schuift, twee vingers knijpen zoomt.
+   - Gereedschap Schuiven (H) naast Selecteren (V); de eerste keer dat je een selectiekader sleept, legt een melding uit hoe schuiven gaat.
    - Spatie+slepen of de middelste muisknop verschuift de kaart; de aanwijzer wordt een handje.
-   - Ctrl + / Ctrl − zoomen, Ctrl 0 = passend, Shift+1 = alles in beeld, Shift+2 = naar de selectie. Het percentage rechtsonder
+   - Ctrl + / Ctrl − zoomen, Ctrl 0 = passend, Shift+0 = 100%, Shift+1 = alles in beeld, Shift+2 = naar de selectie. Het percentage rechtsonder
      opent een menu met dezelfde keuzes.
    - Ctrl+C / Ctrl+X / Ctrl+V kopiëren, knippen en plakken; Ctrl+Shift+V plakt op dezelfde plek, ook op een ander gebouwdeel.
      Rechtermuisknop op de kaart geeft een menu met deze keuzes.
    Sneltoetsen werken nooit in een tekstveld, niet in een open dialoog en niet in het afdrukscherm (dat heeft eigen zoomtoetsen). */
-/* global DATA, MODE, P, cv, view, sel:writable, cur, tool, drag, spaceDown:writable, VIEWMODE, wallEdit, findEl, clone, uid, pushUndo, render,
+/* global DATA, MODE, P, cv, view, sel:writable, cur:writable, tool, drag:writable, spaceDown:writable, VIEWMODE, wallEdit, findEl, clone, uid, pushUndo, render,
    flash, flashWarn, nmap, openGeo, nearestSeg, tEff, objAABB, setWallEdit, bkOn, delSel, duplicate, selectAll, kpx, VR, rotPt, fit, toView,
-   toMapF, setTool, applyView, SZ, Bewaren, esc */
+   toMapF, setTool, applyView, SZ, Bewaren, esc, distSeg, segHitsRect, snapshot, restore, undoStack, updateSaveState, renderTabs, renderCompass,
+   partVisible, calParts, rectDraft:writable */
 
 const NAV = (() => {
   const $ = s => document.querySelector(s);
@@ -69,26 +72,38 @@ const NAV = (() => {
   window.zoomBy = f => zoomOp(zoomNu() / f);   // de knoppen + en − van de tekentafel: f > 1 = uitzoomen
 
   /* ---------- wiel, touchpad en knijpen ---------- */
-  // Een muiswiel geeft grote, hele stappen zonder zijwaartse beweging; een touchpad kleine of zijwaartse. Binnen één beweging
-  // (tot 300 ms stilte) blijft de keuze staan, zodat een snelle veeg op het touchpad niet halverwege gaat zoomen.
-  let wielSoort = null, wielT = 0;
+  // Muiswiel of touchpad? Per gebeurtenis, zonder geheugen (een oordeel over een veeg mag niet doorwerken op een wielklik):
+  // - deltaMode regels/pagina's: muiswiel (Firefox);  - zijwaartse beweging: touchpad;
+  // - een wielklik is 100 of 120 apparaatpixels: deltaY × devicePixelRatio is daar een veelvoud van. Zo klopt het ook bij
+  //   Windows-schaal 125/150/175% (deltaY 80, 66,67, 57,14) en bij inzoomen in de browser;
+  // - Chrome op de Mac geeft een muiswiel in stappen van 4,000244; de rest (kleine of gebroken stappen) is een touchpad.
+  // Twijfel je, zet dan in het zoommenu "Muiswiel: schuiven"; Ctrl+scrollen zoomt altijd.
   function isMuis(ev){
-    const nu = performance.now(); if (nu - wielT > 300) wielSoort = null; wielT = nu;
-    if (!wielSoort){ const ay = Math.abs(ev.deltaY), ax = Math.abs(ev.deltaX);
-      wielSoort = ev.deltaMode !== 0 || (ax === 0 && ay >= 40 && Math.abs(ay - Math.round(ay)) < 1e-6) ? 'muis' : 'pad'; }
-    return wielSoort === 'muis';
+    if (ev.deltaMode !== 0) return true;
+    if (ev.deltaX !== 0) return false;
+    const ay = Math.abs(ev.deltaY); if (!ay) return false;
+    const dpr = window.devicePixelRatio || 1;
+    for (const f of dpr === 1 ? [1] : [dpr, 1]) for (const stap of [100, 120]){ const k = ay * f / stap; if (k > 0.97 && Math.abs(k - Math.round(k)) < 0.03) return true; }
+    const m = ay / 4.000244140625; if (!Number.isInteger(ay) && m >= 0.99 && Math.abs(m - Math.round(m)) < 1e-3) return true;
+    return false;
   }
   const px = (ev, d) => d * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 600 : 1);
   function zoomFactor(ev){
-    const dy = px(ev, ev.deltaY);
-    if (Math.abs(dy) >= 40) return dy > 0 ? 1 / 1.15 : 1.15;   // muiswiel (met Ctrl): vaste stap
-    return Math.exp(-dy / 100);                                // knijpen: vloeiend
+    if (isMuis(ev)) return ev.deltaY > 0 ? 1 / 1.15 : 1.15;   // muiswiel (met Ctrl): vaste stap
+    return Math.exp(-Math.max(-50, Math.min(50, px(ev, ev.deltaY))) / 100);   // knijpen: vloeiend
   }
+  // instelling: wat doet het muiswiel zonder Ctrl? 'zoom' (standaard) of 'schuif'; per browser onthouden
+  const WIEL = 'opg-muiswiel';
+  function wielZoomt(){ try { return localStorage.getItem(WIEL) !== 'schuif'; } catch(e){ return true; } }
+  function zetWiel(m){ try { localStorage.setItem(WIEL, m === 'schuif' ? 'schuif' : 'zoom'); } catch(e){}
+    toast(m === 'schuif' ? 'Muiswiel schuift nu de kaart. Zoomen: Ctrl+scrollen.' : 'Muiswiel zoomt nu. Schuiven: spatie+slepen of de middelste muisknop.'); }
+  const wielItems = () => [['wiel:zoom', 'Muiswiel: zoomen', '', false, wielZoomt()], ['wiel:schuif', 'Muiswiel: schuiven', '', false, !wielZoomt()]];
+  N.wielZoomt = wielZoomt; N.zetWiel = zetWiel; N.wielItems = wielItems;
   N.isMuis = isMuis; N.zoomFactor = zoomFactor;
   cv.addEventListener('wheel', ev => {
     ev.preventDefault(); sluitMenus();
     if (ev.ctrlKey || ev.metaKey){ zoomOp(zoomNu() * zoomFactor(ev), ev.clientX, ev.clientY); return; }   // knijpen geeft ctrlKey
-    if (!ev.shiftKey && isMuis(ev)){ zoomOp(zoomNu() * (ev.deltaY > 0 ? 1 / 1.15 : 1.15), ev.clientX, ev.clientY); return; }
+    if (!ev.shiftKey && isMuis(ev) && wielZoomt()){ zoomOp(zoomNu() * (ev.deltaY > 0 ? 1 / 1.15 : 1.15), ev.clientX, ev.clientY); return; }
     let dx = px(ev, ev.deltaX), dy = px(ev, ev.deltaY); if (ev.shiftKey && !dx){ dx = dy; dy = 0; }
     const v = view[P().id], k = 1 / zoomNu(); if (!v) return; v.x += dx * k; v.y += dy * k; applyView();
   }, {passive: false});
@@ -102,23 +117,77 @@ const NAV = (() => {
 
   /* ---------- spatie = handje ---------- */
   const tikt = () => { const a = document.activeElement; return !!a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable); };
+  // staat de focus op een knop, link of veld? Dan hoort spatie bij die knop (indrukken), niet bij schuiven
+  function knopFocus(){ const a = document.activeElement;
+    return !!a && a !== document.body && !!a.closest && !!a.closest('button,a[href],summary,select,input,textarea,[role=button],[role=menuitem],[role=menuitemradio],[role=tab],[contenteditable=""],[contenteditable="true"]'); }
+  N.knopFocus = knopFocus;
   function ruimte(aan){ cv.classList.toggle('ruimte', aan); }
-  document.addEventListener('keydown', ev => { if (ev.key === ' ' && !tikt() && $('#printView').hidden && $('#home').hidden && !document.querySelector('dialog[open]')) ruimte(true); });
+  document.addEventListener('keydown', ev => { if (ev.key === ' ' && !tikt() && !knopFocus() && $('#printView').hidden && $('#home').hidden && !document.querySelector('dialog[open]')) ruimte(true); });
   document.addEventListener('keyup', ev => { if (ev.key === ' ') ruimte(false); });
   window.addEventListener('blur', () => { spaceDown = false; ruimte(false); });
 
+  /* ---------- korte melding die de hulpregel niet overschrijft ---------- */
+  let toastT = null;
+  function toast(tekst, opt){
+    opt = opt || {};
+    let el = document.getElementById('navToast');
+    if (!el){ el = document.createElement('div'); el.id = 'navToast'; el.className = 'nav-toast'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+    el.innerHTML = `<span>${esc(tekst)}</span>` + (opt.sluit ? '<button type="button" aria-label="Melding sluiten" title="Sluiten">✕</button>' : '');
+    el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, opt.ms || 4500);
+    const b = el.querySelector('button'); if (b) b.onclick = () => { el.hidden = true; clearTimeout(toastT); };
+  }
+  N.toast = toast;
+
+  /* ---------- tablet: een vinger schuift (tekentafel), twee vingers knijpen = zoomen rond het midden ---------- */
+  const vingers = new Map(); let knijp = null, slikken = false, selVoor = [];
+  const midden2 = () => { const [a, b] = [...vingers.values()]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.max(10, Math.hypot(a[0] - b[0], a[1] - b[1]))]; };
+  cv.addEventListener('pointerdown', ev => {
+    if (ev.pointerType !== 'touch') return;
+    vingers.set(ev.pointerId, [ev.clientX, ev.clientY]);
+    if (vingers.size === 1) selVoor = sel.slice();   // de eerste vinger kan iets selecteren; wordt het knijpen, dan telt dat niet
+    if (vingers.size === 2){
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      // wat de eerste vinger begon (verslepen, kader) afbreken: terug naar hoe het was
+      if (drag && drag.moved && drag.k !== 'pan' && undoStack.length){ restore(undoStack.pop()); updateSaveState(); }
+      drag = null; rectDraft = null; cv.classList.remove('pan'); sel = selVoor;
+      const [mx, my, d] = midden2(); knijp = {z: zoomNu(), d, m: toView({clientX: mx, clientY: my})}; slikken = true; render(); return;
+    }
+    if (slikken) ev.stopImmediatePropagation();
+  }, true);
+  cv.addEventListener('pointermove', ev => {
+    if (ev.pointerType !== 'touch' || !vingers.has(ev.pointerId)) return;
+    vingers.set(ev.pointerId, [ev.clientX, ev.clientY]);
+    if (!slikken) return; ev.stopImmediatePropagation();
+    if (!knijp || vingers.size < 2) return;
+    const [mx, my, d] = midden2(), [W, H, r] = maat(), v = view[P().id]; if (!v) return;
+    const z = Math.min(ZOOM_MAX, Math.max(zoomMin(), knijp.z * d / knijp.d));
+    v.w = W / z; v.h = H / z; v.x = knijp.m[0] - (mx - r.left) / z; v.y = knijp.m[1] - (my - r.top) / z; applyView();
+  }, true);
+  const vingerLos = ev => {
+    if (ev.pointerType !== 'touch') return;
+    vingers.delete(ev.pointerId);
+    if (!slikken) return; ev.stopImmediatePropagation();
+    if (vingers.size < 2) knijp = null;
+    if (!vingers.size){ slikken = false; drag = null; cv.classList.remove('pan'); }
+  };
+  cv.addEventListener('pointerup', vingerLos, true); cv.addEventListener('pointercancel', vingerLos, true);
+
   /* ---------- zoompercentage en menu ---------- */
-  const ZM = [['in', 'Inzoomen', 'Ctrl +'], ['uit', 'Uitzoomen', 'Ctrl −'], ['fit', 'Passend maken', 'Ctrl 0'], ['alles', 'Alles in beeld', 'Shift 1'], ['sel', 'Naar selectie', 'Shift 2'],
-    null, ['50', '50%'], ['100', '100%'], ['200', '200%']];
+  const ZM = () => [['in', 'Inzoomen', 'Ctrl +'], ['uit', 'Uitzoomen', 'Ctrl −'], ['fit', 'Passend maken', 'Ctrl 0'], ['100', '100%', 'Shift 0'], ['alles', 'Alles in beeld', 'Shift 1'], ['sel', 'Naar selectie', 'Shift 2', !sel.length],
+    null, ['50', '50%'], ['200', '200%'], null, ...wielItems()];
   function zoomActie(a){
     if (a === 'in') zoomOp(zoomNu() * STAP); else if (a === 'uit') zoomOp(zoomNu() / STAP);
     else if (a === 'fit') fit(); else if (a === 'alles') zoomAlles(); else if (a === 'sel') zoomSelectie();
     else if (/^\d+$/.test(a)) zoomOp(+a / 100);
+    else if (a.startsWith('wiel:')) zetWiel(a.slice(5));
   }
   N.zoomActie = zoomActie;
   N.toonZoom = () => { const b = $('#zPct'); if (b) b.textContent = Math.round(zoomNu() * 100) + '%'; };
   function menuHTML(items){
-    return items.map(it => it ? `<button type="button" role="menuitem" data-m="${it[0]}"${it[3] ? ' disabled' : ''}><span>${esc(it[1])}</span>${it[2] ? `<kbd>${esc(it[2])}</kbd>` : ''}</button>` : '<hr>').join('');
+    // it = [sleutel, tekst, sneltoets, uit, aangevinkt]; aangevinkt (true/false) maakt er een keuzerondje van
+    return items.map(it => !it ? '<hr>' : it[4] != null
+      ? `<button type="button" role="menuitemradio" aria-checked="${!!it[4]}" data-m="${it[0]}"><span>${esc(it[1])}</span><kbd>${it[4] ? '✓' : ''}</kbd></button>`
+      : `<button type="button" role="menuitem" data-m="${it[0]}"${it[3] ? ' disabled' : ''}><span>${esc(it[1])}</span>${it[2] ? `<kbd>${esc(it[2])}</kbd>` : ''}</button>`).join('');
   }
   let menuEl = null;
   function sluitMenus(){ if (menuEl){ menuEl.remove(); menuEl = null; const z = $('#zPct'); if (z) z.setAttribute('aria-expanded', 'false'); } }
@@ -144,7 +213,7 @@ const NAV = (() => {
   window.addEventListener('resize', () => { sluitMenus(); N.toonZoom(); });
   { const z = $('#zPct');
     if (z) z.onclick = () => { if (menuEl){ sluitMenus(); return; } const r = z.getBoundingClientRect();
-      openMenu(ZM.map(it => it && it[0] === 'sel' && !sel.length ? [...it, true] : it), {x: r.left - 6, y: r.bottom, links: true, boven: true}, zoomActie, 'Zoom');
+      openMenu(ZM(), {x: r.left - 6, y: r.bottom, links: true, boven: true}, zoomActie, 'Zoom');
       z.setAttribute('aria-expanded', 'true'); }; }
 
   /* ---------- kopiëren en plakken ---------- */
@@ -159,6 +228,41 @@ const NAV = (() => {
     if (K && klembord && K.t === klembord.t) K = klembord;   // zelfde inhoud: de teller voor herhaald plakken uit het geheugen
     return K;
   }
+  // hoeveel muren en deuren liggen in dit vak, terwijl ze op slot staan (en dus niet geselecteerd of gekopieerd worden)?
+  function opSlotIn(x0, y0, x1, y1){
+    const p = P(); if (!bkOn() || wallEdit || !p.walls) return 0;
+    const N0 = nmap(p.walls), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hx = (x1 - x0) / 2, hy = (y1 - y0) / 2; let n = 0;
+    for (const s of p.walls.segs){ const A = N0.get(s.a), B = N0.get(s.b); if (A && B && segHitsRect(A.x - cx, A.y - cy, B.x - cx, B.y - cy, hx, hy)) n++; }
+    for (const o of (p.openings || [])){ const g = openGeo(p, o, N0); if (g && g.cx >= x0 && g.cx <= x1 && g.cy >= y0 && g.cy <= y1) n++; }
+    return n;
+  }
+  // na een selectiekader (vanuit de tekentafel): uitleg over muren op slot, en de eerste keer hoe schuiven nu gaat
+  const TIP = 'opg-uitleg-kader';
+  let laatsteKader = null;   // {sel, slot}: het laatste kader liet muren/deuren op slot liggen
+  N.naKader = (d, ev) => {
+    if (Math.hypot(ev.clientX - d.sx, ev.clientY - d.sy) < 4) return;
+    const slot = opSlotIn(Math.min(d.x0, d.x1), Math.min(d.y0, d.y1), Math.max(d.x0, d.x1), Math.max(d.y0, d.y1));
+    laatsteKader = slot ? {sel: sel.slice().sort().join(','), slot} : null;
+    if (slot) flash(`${sel.length ? sel.length + ' geselecteerd' : 'Niets geselecteerd'}; muren en deuren staan op slot en zijn niet meegenomen. Zet links "Muren en deuren bewerken" aan om ze mee te selecteren.`);
+    let al = true; try { al = !!localStorage.getItem(TIP); if (!al) localStorage.setItem(TIP, '1'); } catch(e){ al = !!N._tip; N._tip = true; }
+    if (!al) toast('Slepen selecteert. Schuiven: spatie ingedrukt houden, middelste muisknop, of kies de hand (H).', {sluit: true, ms: 12000});
+  };
+  // na Ongedaan maken / Opnieuw: gebeurde het op een ander gebouwdeel, ga daarheen en zeg wat er veranderde
+  const TEL = ['symbols', 'routes', 'areas', 'labels', 'locations', 'objects', 'openings', 'calSymbols', 'calLabels', 'calLines', 'calAreas'];
+  const telDeel = q => q ? TEL.reduce((n, k) => n + (Array.isArray(q[k]) ? q[k].length : 0), 0) + (q.walls && Array.isArray(q.walls.segs) ? q.walls.segs.length : 0) : 0;
+  N.naHerstel = (voor, wat) => {
+    if (!$('#printView').hidden || !$('#home').hidden) return;
+    let o, nu; try { o = JSON.parse(voor); nu = JSON.parse(snapshot()); } catch(e){ return; }
+    const anders = []; (o.p || []).forEach((q, i) => { if (JSON.stringify(q) !== JSON.stringify(nu.p[i])) anders.push(i); });
+    if (!anders.length || anders.includes(cur)) return;
+    const zichtbaar = i => DATA.parts[i] && (MODE === 'cal' ? calParts().includes(DATA.parts[i]) : partVisible(DATA.parts[i]));
+    const i = anders.find(zichtbaar); if (i == null) return;
+    const verschil = telDeel(nu.p[i]) - telDeel(o.p[i]);
+    const wat2 = verschil < 0 ? `${-verschil === 1 ? '1 onderdeel' : -verschil + ' onderdelen'} weggehaald` : verschil > 0 ? `${verschil === 1 ? '1 onderdeel' : verschil + ' onderdelen'} teruggezet` : 'een wijziging teruggedraaid';
+    cur = i; sel = []; renderTabs(); if (!view[P().id]) fit(); else applyView(); render(); renderCompass();
+    const t = `${wat} op "${P().name}": ${wat2}. Daarom zie je nu dit gebouwdeel.`;
+    flash(t); toast(t, {ms: 6000});
+  };
   function telItems(it){ return Object.keys(PFX).filter(k => k !== 'nodes').reduce((n, k) => n + (it[k] || []).length, 0); }
   function kopieer(knip){
     if (!sel.length){ flash('Selecteer eerst wat je wilt kopiëren.'); return false; }
@@ -177,7 +281,9 @@ const NAV = (() => {
     klembord = {v: 1, t: Date.now(), mode: MODE, project: Bewaren.id, van: q.id, vanNaam: q.name || '', vak: b, items: it, n, keer: 0};
     try { localStorage.setItem(KB, JSON.stringify(klembord)); } catch(e){}
     if (knip){ delSel(); flash(`${n === 1 ? '1 onderdeel' : n + ' onderdelen'} geknipt. Ctrl+V plakt; Ctrl+Z zet het terug.`); }
-    else flash(`${n === 1 ? '1 onderdeel' : n + ' onderdelen'} gekopieerd. Ctrl+V plakt; Ctrl+Shift+V plakt op dezelfde plek, ook op een ander gebouwdeel.`);
+    else { const slot = (laatsteKader && laatsteKader.sel === sel.slice().sort().join(',') ? laatsteKader.slot : 0) || (b ? opSlotIn(b.x0, b.y0, b.x1, b.y1) : 0);
+      if (slot) { const t = `${n === 1 ? '1 onderdeel' : n + ' onderdelen'} gekopieerd; muren en deuren staan op slot en zijn niet meegekopieerd. Zet links "Muren en deuren bewerken" aan om ze mee te nemen.`; flash(t); toast(t, {ms: 6000}); }
+      else flash(`${n === 1 ? '1 onderdeel' : n + ' onderdelen'} gekopieerd. Ctrl+V plakt; Ctrl+Shift+V plakt op dezelfde plek, ook op een ander gebouwdeel.`); }
     return true;
   }
   // hoe: 'auto' (Ctrl+V), 'plek' (op dezelfde plek, Ctrl+Shift+V) of 'hier' (rechtermuisknop: waar je klikte; pt in tekeningcoördinaten)
@@ -207,23 +313,38 @@ const NAV = (() => {
       if (k === 'locations'){ const naam = String(e.name || '');
         e.name = zelfde ? naam + ' (kopie)' : K.vanNaam && naam.startsWith(K.vanNaam) ? (p.name || '') + naam.slice(K.vanNaam.length) : naam; }
       p[k].push(e); nieuw.push(e.id); }
-    let zonderMuur = 0;
+    let zonderMuur = 0, muurAl = 0, deurAl = 0;
     if (bkOn()){
       if (it.objects.length){ if (!Array.isArray(p.objects)) p.objects = [];
         for (const o0 of it.objects){ const o = clone(o0); o.id = uid('x'); [o.x, o.y] = ver(o.x, o.y); p.objects.push(o); nieuw.push(o.id); } }
-      const segMap = {};
-      if (it.segs.length){ if (!p.walls) p.walls = {nodes: [], segs: []}; const nm = {};
-        for (const n0 of it.nodes){ const n = {id: uid('n')}; [n.x, n.y] = ver(n0.x, n0.y); p.walls.nodes.push(n); nm[n0.id] = n.id; }
-        for (const s0 of it.segs){ if (!nm[s0.a] || !nm[s0.b]) continue; const s = clone(s0); s.id = uid('w'); s.a = nm[s0.a]; s.b = nm[s0.b]; p.walls.segs.push(s); segMap[s0.id] = s.id; nieuw.push(s.id); } }
+      // Muren die er al liggen (beide einden op een bestaande muur) worden niet nog eens gezet: plak je de muren van de
+      // begane grond op dezelfde plek op een verdieping met dezelfde buitenmuren, dan komen er geen dubbele muren.
+      // Een hoekpunt op een bestaand hoekpunt wordt dat hoekpunt, zodat de nieuwe muren aansluiten.
+      const segMap = {}, TOL = 3;
+      if (it.segs.length){ if (!p.walls) p.walls = {nodes: [], segs: []};
+        const N0 = nmap(p.walls), oud = p.walls.segs.slice(), oudeNodes = p.walls.nodes.slice(), plek = {}, nm = {};
+        for (const n0 of it.nodes) plek[n0.id] = ver(n0.x, n0.y);
+        const ligtOp = (q) => oud.filter(s => { const A = N0.get(s.a), B = N0.get(s.b); return A && B && distSeg(q, A, B) <= TOL; });
+        const node = id => { if (nm[id]) return nm[id]; const q = plek[id]; if (!q) return null;
+          const al = oudeNodes.find(n => Math.hypot(n.x - q[0], n.y - q[1]) <= TOL);
+          if (al) return (nm[id] = al.id);
+          const n = {id: uid('n'), x: q[0], y: q[1]}; p.walls.nodes.push(n); return (nm[id] = n.id); };
+        for (const s0 of it.segs){ const a = plek[s0.a], b = plek[s0.b]; if (!a || !b) continue;
+          const opA = ligtOp(a), dubbel = opA.find(s => ligtOp(b).includes(s));
+          if (dubbel){ muurAl++; segMap[s0.id] = '=' + dubbel.id; continue; }   // bestond al: deuren daarop gaan naar de bestaande muur
+          const s = clone(s0); s.id = uid('w'); s.a = node(s0.a); s.b = node(s0.b); p.walls.segs.push(s); segMap[s0.id] = s.id; nieuw.push(s.id); } }
       for (const o0 of it.openings){
         const o = clone(o0), x = o0._x + dx, y = o0._y + dy; delete o._x; delete o._y; o.id = uid('d');
-        if (segMap[o0.seg]) o.seg = segMap[o0.seg];   // de muur is meegekopieerd
-        else {   // los gekopieerd: op de muur die daar ligt (zo plak je een deur op dezelfde plek op een andere verdieping)
-          const s = p.walls && nearestSeg(p.walls, x, y, Math.max(tEff(s0T(p, o0)) , 12)), Nm = s && nmap(p.walls), A = s && Nm.get(s.a), B = s && Nm.get(s.b);
+        const m = segMap[o0.seg];
+        if (m && m[0] !== '=') o.seg = m;   // de muur is meegekopieerd
+        else {   // los gekopieerd, of de muur bestond al: op de muur die daar ligt (zo plak je een deur op dezelfde plek op een andere verdieping)
+          const s = m ? p.walls.segs.find(z => z.id === m.slice(1)) : p.walls && nearestSeg(p.walls, x, y, Math.max(tEff(18), 12)), Nm = s && nmap(p.walls), A = s && Nm.get(s.a), B = s && Nm.get(s.b);
           if (!A || !B){ zonderMuur++; continue; }
           const L = Math.hypot(B.x - A.x, B.y - A.y); if (L < (o.w || 0) + 2){ zonderMuur++; continue; }
           const f = ((x - A.x) * (B.x - A.x) + (y - A.y) * (B.y - A.y)) / (L * L), hw = (o.w || 0) / 2 / L;
-          o.seg = s.id; o.pos = Math.min(1 - hw, Math.max(hw, f)); }
+          o.seg = s.id; o.pos = Math.min(1 - hw, Math.max(hw, f));
+          // zit daar al een deur of raam? Dan niet nog een
+          if ((p.openings || []).some(q => q.seg === s.id && Math.abs(q.pos - o.pos) * L < Math.max(5, (o.w || 0) / 2))){ deurAl++; continue; } }
         if (!Array.isArray(p.openings)) p.openings = [];
         p.openings.push(o); nieuw.push(o.id); }
       if ((it.segs.length || it.openings.length) && !wallEdit) setWallEdit(true, true);
@@ -231,8 +352,12 @@ const NAV = (() => {
     if (tool !== 'select') setTool('select');
     sel = nieuw; render();
     const n = nieuw.length, wat = n === 1 ? '1 onderdeel' : n + ' onderdelen';
-    if (!n){ flashWarn('Er is niets geplakt: er lag geen muur op de plek van de deur of het raam.'); return false; }
-    if (zonderMuur) flashWarn(`${wat} geplakt. ${zonderMuur === 1 ? '1 deur of raam' : zonderMuur + ' deuren of ramen'} niet: daar ligt geen muur. Ctrl+Z maakt het plakken ongedaan.`);
+    const over = [];
+    if (muurAl) over.push(`${muurAl} ${muurAl === 1 ? 'muur bestond' : 'muren bestonden'} al en ${muurAl === 1 ? 'is' : 'zijn'} overgeslagen`);
+    if (deurAl) over.push(`${deurAl} ${deurAl === 1 ? 'deur of raam zat' : 'deuren of ramen zaten'} er al`);
+    if (zonderMuur) over.push(`${zonderMuur === 1 ? '1 deur of raam' : zonderMuur + ' deuren of ramen'} niet: daar ligt geen muur`);
+    if (!n){ undoStack.pop(); updateSaveState(); flashWarn(over.length ? 'Er is niets geplakt: ' + over.join('; ') + '.' : 'Er is niets geplakt.'); if (over.length) toast('Niets geplakt: ' + over.join('; ') + '.'); return false; }
+    if (over.length){ const t = `${wat} geplakt${hoe === 'plek' ? ' op dezelfde plek' : ''}. ${over.join('; ')}.`; flashWarn(t + ' Ctrl+Z maakt het plakken ongedaan.'); toast(t, {ms: 6000}); }
     else flash(`${wat} geplakt${hoe === 'plek' ? ' op dezelfde plek' : ''}. Ctrl+Z maakt het ongedaan.`);
     // op dezelfde plek, maar buiten beeld: laten zien waar het staat
     if (hoe === 'plek'){ const bb = vakVan(p, new Set(nieuw)), v = view[p.id];
@@ -267,14 +392,20 @@ const NAV = (() => {
   /* ---------- sneltoetsen ---------- */
   // vóór de tekentafel (capture), zodat bijv. Ctrl+V niet ook het gereedschap "Selecteren" (V) kiest
   document.addEventListener('keydown', ev => {
-    if (tikt() || !$('#home').hidden || !$('#printView').hidden || document.querySelector('dialog[open]')) return;
+    if (tikt() || !$('#printView').hidden || document.querySelector('dialog[open]')) return;
+    if (!$('#home').hidden){   // keuzescherm "Wat wil je bewerken?": plakken kan hier niet, zeg waarom
+      if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 'v'){ ev.preventDefault(); toast(leesKlembord() ? 'Plakken kan op de tekentafel. Kies eerst wat je wilt bewerken: de ontruimingsplattegronden of de brandweerversie.' : 'Er is nog niets gekopieerd. Kies eerst wat je wilt bewerken; daar kopieer en plak je.'); }
+      return; }
     const ctrl = ev.ctrlKey || ev.metaKey, k = ev.key, code = ev.code, stop = () => { ev.preventDefault(); ev.stopImmediatePropagation(); sluitMenus(); };
     // zoomen (ook in Bekijken)
     if (ctrl && !ev.altKey && (k === '+' || k === '=' || code === 'NumpadAdd')){ stop(); zoomOp(zoomNu() * STAP); return; }
     if (ctrl && !ev.altKey && (k === '-' || k === '_' || code === 'NumpadSubtract')){ stop(); zoomOp(zoomNu() / STAP); return; }
     if (ctrl && !ev.altKey && (k === '0' || code === 'Digit0' || code === 'Numpad0')){ stop(); fit(); return; }
+    if (!ctrl && !ev.altKey && ev.shiftKey && code === 'Digit0'){ stop(); zoomOp(1); return; }
     if (!ctrl && !ev.altKey && ev.shiftKey && code === 'Digit1'){ stop(); zoomAlles(); return; }
+    if (!ctrl && !ev.altKey && !ev.shiftKey && k.toLowerCase() === 'h' && !VIEWMODE){ stop(); setTool('hand'); return; }
     if (!ctrl && !ev.altKey && ev.shiftKey && code === 'Digit2'){ stop(); zoomSelectie(); return; }
+    if (VIEWMODE && ctrl && !ev.altKey && k.toLowerCase() === 'v'){ ev.preventDefault(); toast('Je bent in Bekijken. Zet rechtsboven Bewerken aan om te plakken.'); return; }
     if (VIEWMODE || !ctrl || ev.altKey) return;
     const l = k.toLowerCase();
     if (l === 'c' && !ev.shiftKey){ if (!sel.length) return; stop(); kopieer(false); return; }   // niets geselecteerd: de browser kopieert gewone tekst

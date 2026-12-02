@@ -129,7 +129,8 @@ function zoomBy(f){ const v=view[P().id]; const cx=v.x+v.w/2, cy=v.y+v.h/2; v.w*
   drag={k:'pan', sx:ev.clientX, sy:ev.clientY, v:{...view[P().id]}, onWall}; cv.classList.add('pan');"""),
     ("""  if (drag && drag.k==='box'){ const d=drag; drag=null; boxSelect(d); return; }""",
      """  if (drag && drag.k==='box'){ const d=drag; drag=null; boxSelect(d);
-    if (d.onWall && Math.hypot(ev.clientX-d.sx, ev.clientY-d.sy)<4) flashWarn('De muren staan op slot. Zet links "Muren en deuren bewerken" aan om ze te verschuiven.'); return; }"""),
+    if (d.onWall && Math.hypot(ev.clientX-d.sx, ev.clientY-d.sy)<4) flashWarn('De muren staan op slot. Zet links "Muren en deuren bewerken" aan om ze te verschuiven.');
+    else if (typeof NAV!=='undefined') NAV.naKader(d, ev); return; }"""),
     #    d. Het selectiekader pakt alles wat het raakt (vluchtroutes, machines, muren), zoals in Figma; vlakken en kaders
     #       (wisvlak, kader/verdieping, Atex, zones) alleen als ze er helemaal in liggen, net als frames in Figma, anders pak
     #       je bij elk kader binnen een verdieping die hele verdieping mee.
@@ -144,6 +145,49 @@ function zoomBy(f){ const v=view[P().id]; const cx=v.x+v.w/2, cy=v.y+v.h/2; v.w*
     #    e. hulpregel onderaan en sneltoetsen
     ("""<kbd>Delete</kbd> verwijderen · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliceren · <kbd>Shift</kbd>+klik = meer selecteren · <kbd>Alt</kbd>+klik = wat eronder ligt</span>` : `<span>Klik = selecteren, slepen = verplaatsen. Lege plek slepen = kaart schuiven, scrollen = zoomen.</span><span><kbd>Shift</kbd>+slepen = meerdere · <kbd>Alt</kbd>+klik = wat eronder ligt</span>`;""",
      """<kbd>Delete</kbd> verwijderen · <kbd>Ctrl</kbd>+<kbd>C</kbd> kopiëren · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliceren · <kbd>Shift</kbd>+klik = meer selecteren · <kbd>Alt</kbd>+klik = wat eronder ligt</span>` : `<span>Klik = selecteren, slepen = verplaatsen. Lege plek slepen = selectiekader.</span><span><kbd>Spatie</kbd>+slepen = schuiven · <kbd>Shift</kbd>+slepen = erbij · <kbd>Alt</kbd>+klik = wat eronder ligt</span>`;"""),
+
+    # 8. Ronde 2 van navigeren (zie js/navigatie.js)
+    #    a. Gereedschap Schuiven (H) naast Selecteren (V), zoals de hand in Figma; met titel en eigen aanwijzer en hulpregel.
+    ("""const TOOLS = [
+  ['select','Selecteren','<path d="M5 3l14 8-6 2-2 6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'],""",
+     """const TOOL_TIP = {select:'Selecteren (V): klik of sleep een kader', hand:'Schuiven (H): sleep om de kaart te verschuiven. Kan ook met spatie ingedrukt of de middelste muisknop'};
+const TOOLS = [
+  ['select','Selecteren','<path d="M5 3l14 8-6 2-2 6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'],
+  ['hand','Schuiven','<path d="M8 13V6a1.5 1.5 0 013 0v5m0-1V4.5a1.5 1.5 0 013 0V11m0-1V6.5a1.5 1.5 0 013 0V15a6 6 0 01-6 6h-.8a6 6 0 01-4.7-2.3L4.2 15.6a1.5 1.5 0 012.3-1.9L8 15.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'],"""),
+    ("""  const btn = ([k,n,ic])=>`<button class="tool ${tool===k && !(k==='wall' && wallK)?'on':''}" data-t="${k}">""",
+     """  const btn = ([k,n,ic])=>`<button class="tool ${tool===k && !(k==='wall' && wallK)?'on':''}" data-t="${k}"${TOOL_TIP[k]?` title="${TOOL_TIP[k]}"`:''}>"""),
+    ("""  if (ev.button===1 || spaceDown){ drag={k:'pan',""",
+     """  if (ev.button===1 || spaceDown || tool==='hand'){ drag={k:'pan',"""),
+    ("""  tool=t; cv.classList.toggle('place',""",
+     """  tool=t; cv.classList.toggle('hand', t==='hand'); cv.classList.toggle('place',"""),
+    ("""  else if (tool==='text') h=`<span>Klik waar de <b>tekst</b> moet komen.</span>`;""",
+     """  else if (tool==='hand') h=`<span><b>Schuiven</b>: sleep om de kaart te verschuiven.</span><span><kbd>V</kbd> of <kbd>Esc</kbd> = terug naar selecteren · <kbd>Ctrl</kbd>+scrollen = zoomen</span>`;
+  else if (tool==='text') h=`<span>Klik waar de <b>tekst</b> moet komen.</span>`;"""),
+    #    b. Spatie alleen voor schuiven als de focus niet op een knop of veld staat (anders drukt spatie die knop gewoon in)
+    ("""  if (ev.key===' '){ spaceDown=true; ev.preventDefault(); return; }""",
+     """  if (ev.key===' ' && !(typeof NAV!=='undefined' && NAV.knopFocus())){ spaceDown=true; ev.preventDefault(); return; }"""),
+    #    c. Ongedaan maken/opnieuw van iets op een ander gebouwdeel: daarheen gaan en zeggen wat er gebeurde
+    ("""function undo(){ if(!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); keepSel(); markDirty(); render(); }
+function redo(){ if(!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); keepSel(); markDirty(); render(); }""",
+     """function undo(){ if(!undoStack.length) return; const voor=snapshot(); redoStack.push(voor); restore(undoStack.pop()); keepSel(); markDirty(); render(); if (typeof NAV!=='undefined') NAV.naHerstel(voor, 'Ongedaan gemaakt'); }
+function redo(){ if(!redoStack.length) return; const voor=snapshot(); undoStack.push(voor); restore(redoStack.pop()); keepSel(); markDirty(); render(); if (typeof NAV!=='undefined') NAV.naHerstel(voor, 'Opnieuw gedaan'); }"""),
+    #    d. Herladen omdat een ander tabblad bewaarde: zelfde versie, gebouwdeel en weergave (js/laden.js onthoudt die), niet het keuzescherm
+    ("""/* ---------------- start ---------------- */""",
+     """function standTerug(){
+  const s = Bewaren.stand && Bewaren.stand(); if (!s || s.home) return false;
+  const i = DATA.parts.findIndex(q=>q.id===s.deel); if (i<0) return false;
+  cur = i; setMode(s.mode==='cal' ? 'cal' : 'ontr');
+  const id = P().id; if (s.vr) vrot[id] = s.vr;
+  if (s.view && s.view.w>0 && s.view.h>0) view[id] = s.view;
+  if (Array.isArray(s.sel)) sel = s.sel.filter(x=>findEl(x)[1]);
+  if (s.tool==='hand') setTool('hand');
+  applyView(); render(); renderCompass();
+  flash('Bijgewerkt met de versie die in een ander tabblad is bewaard. Je zit nog op dezelfde plek.');
+  return true;
+}
+/* ---------------- start ---------------- */"""),
+    ("""  else if (hm==='ontr' || hm==='cal') setMode(hm); else showHome(); }""",
+     """  else if (hm==='ontr' || hm==='cal') setMode(hm); else if (!standTerug()) showHome(); }"""),
 ]
 
 

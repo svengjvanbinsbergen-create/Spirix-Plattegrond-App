@@ -266,45 +266,73 @@ const BLAD = (() => {
     const box = $('#pvPages'), pxPerMm = 96/25.4, sx = box.scrollLeft, sy = box.scrollTop;
     sc = zoom || Math.min(1, Math.min(box.clientWidth - 48, PW > PH ? 1250 : 900) / (PW*pxPerMm));
     box.innerHTML = list.map(([p, o]) => `<div class="pv-wrap" style="width:${PW*pxPerMm*sc}px;height:${PH*pxPerMm*sc}px"><div style="transform:scale(${sc});transform-origin:0 0">${pageHTML(p, o)}</div></div>`).join('') || '<p style="color:#fff">Geen ophanglocaties om af te drukken. Plaats eerst een ophanglocatie op de kaart (gereedschap "Ophanglocatie").</p>';
-    box.scrollLeft = sx; box.scrollTop = sy; toonZoom();
+    if (zoom == null) ofs = null;
+    zetPlek(); box.scrollLeft = sx; box.scrollTop = sy; toonZoom();
     markeer(box);
   };
 
   /* ---------- indeling bewerken ---------- */
   let sel = null, sleep = null, sc = 1;
   /* ---------- zoomen op het afdrukblad, zoals op de tekentafel ----------
-     Ctrl+scrollen of knijpen zoomt rond de aanwijzer; twee vingers op het touchpad (en het muiswiel in de lijst met bladen) schuiven.
-     In "Indeling aanpassen" zoomt het muiswiel, net als op de tekentafel. Spatie+slepen of de middelste muisknop verschuift.
-     Ctrl + / Ctrl − zoomen, Ctrl 0 en Shift+1 = passend, Shift+2 = naar het gekozen blok. 100% = ware grootte van het A3-blad. */
+     Ctrl+scrollen of knijpen (ook met twee vingers op een tablet) zoomt rond de aanwijzer; het punt onder de aanwijzer blijft staan.
+     Twee vingers op het touchpad schuiven. Het muiswiel zoomt in "Indeling aanpassen" (zoals op de tekentafel, instelbaar in het
+     zoommenu) en schuift in de lijst met bladen. Spatie+slepen of de middelste muisknop schuift altijd.
+     Ctrl + / Ctrl − zoomen, Ctrl 0 en Shift+1 = passend, Shift+0 = 100% (ware grootte van het A3-blad), Shift+2 = naar het gekozen blok.
+     Passend staan de bladen in het midden; ingezoomd of geschoven liggen ze vast op een plek (ofs), zoals op een tekentafel, zodat
+     het centreren niet halverwege een zoom het blad onder de aanwijzer vandaan trekt. */
   let zoom = null;   // null = passend
+  let ofs = null;    // ingezoomd: marge vóór het eerste blad {x, y} in px; null = gecentreerd
   const PXMM = 96/25.4, ZMIN = 0.1, ZMAX = 8;
   function passendIndeling(box, W, H){ return Math.min((box.clientWidth - 40) / (W*PXMM), (box.clientHeight - 40) / (H*PXMM)); }
   function toonZoom(){ const b = document.getElementById('pvZoom'); if (b) b.textContent = Math.round(sc*100) + '%'; }
-  function zetZoom(z, cx, cy){
-    const box = $('#pvPages'), wraps = [...box.querySelectorAll('.pv-wrap')]; if (!wraps.length) return;
+  const bladen = () => [...$('#pvPages').querySelectorAll('.pv-wrap')];
+  function zetPlek(){
+    bladen().forEach((el, i) => {
+      if (!ofs){ el.style.margin = ''; return; }
+      el.style.marginLeft = ofs.x + 'px'; el.style.marginRight = '0';
+      if (i === 0){ el.style.marginTop = ofs.y + 'px'; el.style.marginBottom = '0'; }
+    });
+  }
+  // zet blad w met de linkerbovenhoek op (L, T) op het scherm: marge vóór het blad plus scroll
+  function plaats(w, L, T){
+    const box = $('#pvPages'), r = box.getBoundingClientRect(), cs = getComputedStyle(box), ws = bladen();
+    const pl = parseFloat(cs.paddingLeft) || 0, pt = parseFloat(cs.paddingTop) || 0, boven = w.offsetTop - ws[0].offsetTop;
+    let x = L - (r.left + box.clientLeft) - pl, y = T - (r.top + box.clientTop) - pt - boven, sl = 0, st = 0;
+    // scroll gaat in hele pixels; het restje blijft in de marge, anders schuift het blad bij elk zoomstapje een fractie weg
+    if (x < 0){ sl = Math.ceil(-x); x += sl; } if (y < 0){ st = Math.ceil(-y); y += st; }
+    ofs = {x, y}; zetPlek(); box.scrollLeft = sl; box.scrollTop = st;
+  }
+  // het blad onder (cx, cy), of het dichtstbijzijnde, en waar op dat blad het punt ligt (0..1)
+  function ankerBij(cx, cy){
+    let w = bladen()[0], bd = Infinity;
+    for (const el of bladen()){ const q = el.getBoundingClientRect(), d = Math.max(0, q.top - cy, cy - q.bottom); if (d < bd){ bd = d; w = el; } }
+    const q = w.getBoundingClientRect(); return {w, fx: (cx - q.left) / q.width, fy: (cy - q.top) / q.height};
+  }
+  function zetZoom(z, cx, cy, anker){
+    const box = $('#pvPages'); if (!bladen().length) return;
     z = Math.min(ZMAX, Math.max(ZMIN, z)); if (!isFinite(z)) return;
     const r = box.getBoundingClientRect(); if (cx == null){ cx = r.left + r.width/2; cy = r.top + r.height/2; }
-    // het blad onder de aanwijzer (of het dichtstbijzijnde) houdt hetzelfde punt onder de aanwijzer
-    let w = wraps[0], bd = Infinity;
-    for (const el of wraps){ const q = el.getBoundingClientRect(), d = Math.max(0, q.top - cy, cy - q.bottom); if (d < bd){ bd = d; w = el; } }
-    const q = w.getBoundingClientRect(), fx = (cx - q.left) / q.width, fy = (cy - q.top) / q.height;
-    const [W, H] = maat(sjabloon(isCal()));
+    const a = anker || ankerBij(cx, cy), [W, H] = maat(sjabloon(isCal()));
     zoom = sc = z;
-    for (const el of wraps){ el.style.width = W*PXMM*z + 'px'; el.style.height = H*PXMM*z + 'px'; if (el.firstElementChild) el.firstElementChild.style.transform = `scale(${z})`; }
-    const q2 = w.getBoundingClientRect(); box.scrollLeft += q2.left + fx*q2.width - cx; box.scrollTop += q2.top + fy*q2.height - cy;
+    for (const el of bladen()){ el.style.width = W*PXMM*z + 'px'; el.style.height = H*PXMM*z + 'px'; if (el.firstElementChild) el.firstElementChild.style.transform = `scale(${z})`; }
+    plaats(a.w, cx - a.fx*W*PXMM*z, cy - a.fy*H*PXMM*z);
     toonZoom();
   }
-  function zoomPassend(){ zoom = null; renderPrint(); }
+  // schuiven met dx, dy schermpixels (spatie+slepen, middelste knop, touchpad, een vinger op een tablet)
+  function schuifStart(){ const w = bladen()[0]; if (!w) return null; if (zoom == null) zoom = sc; const q = w.getBoundingClientRect(); return {w, L: q.left, T: q.top}; }
+  function zoomPassend(){ zoom = null; ofs = null; renderPrint(); }
   function zoomBlok(){
     if (!B.bewerken || !sel || !blok(sel)){ melding('Kies eerst een blok in "Indeling aanpassen"; Shift+2 zoomt daarop.'); return; }
     const b = blok(sel), box = $('#pvPages'), r = box.getBoundingClientRect();
     zetZoom(Math.min(4, (r.width - 80) / (b.w*PXMM), (r.height - 80) / (b.h*PXMM)));
-    const el = box.querySelector(`.bb[data-b="${sel}"]`); if (!el) return; const e = el.getBoundingClientRect();
-    box.scrollLeft += e.left + e.width/2 - (r.left + r.width/2); box.scrollTop += e.top + e.height/2 - (r.top + r.height/2);
+    const el = box.querySelector(`.bb[data-b="${sel}"]`), w = bladen()[0]; if (!el || !w) return;
+    const e = el.getBoundingClientRect(), q = w.getBoundingClientRect();
+    plaats(w, q.left + (r.left + r.width/2) - (e.left + e.width/2), q.top + (r.top + r.height/2) - (e.top + e.height/2));
   }
   function zoomActie(a){
     if (a === 'in') zetZoom(sc*1.3); else if (a === 'uit') zetZoom(sc/1.3); else if (a === 'fit') zoomPassend(); else if (a === 'sel') zoomBlok();
     else if (/^\d+$/.test(a)) zetZoom(+a/100);
+    else if (a.startsWith('wiel:') && typeof NAV !== 'undefined') NAV.zetWiel(a.slice(5));
   }
   const B = {bewerken: false};
   // korte melding in het afdrukscherm (de meldregel van de tekentafel ligt eronder en is dan niet te zien)
@@ -337,7 +365,8 @@ const BLAD = (() => {
       el.onpointerdown = ev => start(ev, el.dataset.b, ev.target.dataset.g || 'move');
     });
     box.querySelector('.bw').onpointerdown = ev => { if (ev.target.closest('.bb')) return; sel = null; teken(); };
-    box.scrollLeft = sx; box.scrollTop = sy; toonZoom();
+    if (zoom == null) ofs = null;
+    zetPlek(); box.scrollLeft = sx; box.scrollTop = sy; toonZoom();
     markeerScherm();
     paneel();
   }
@@ -519,7 +548,7 @@ const BLAD = (() => {
   function aanUit(aan){
     B.bewerken = !!aan; document.getElementById('printView').classList.toggle('bw-aan', B.bewerken);
     $('#bwKnop').classList.toggle('on', B.bewerken); $('#bwKnop').textContent = B.bewerken ? 'Klaar met indeling' : 'Indeling aanpassen';
-    sel = null; zoom = null; renderPrint();
+    sel = null; zoom = null; ofs = null; renderPrint();
   }
   // knop en paneel in het afdrukscherm
   (function init(){
@@ -539,45 +568,72 @@ const BLAD = (() => {
     // lettertypes die later binnenkomen veranderen de maat van de tekst: opnieuw meten
     try { document.fonts.addEventListener('loadingdone', () => { if (!$('#printView').hidden) markeerScherm(); }); } catch(e){}
     $('#printView').insertAdjacentHTML('beforeend', '<aside id="bwPaneel" class="bw-paneel"></aside>');
-    // zoomen: percentage met menu, wiel, knijpen, spatie+slepen en de middelste muisknop
+    // zoomen: percentage met menu, wiel, knijpen (touchpad en tablet), spatie+slepen en de middelste muisknop
     $('#pvCount').insertAdjacentHTML('afterend', '<button class="btn pv-zoom" id="pvZoom" type="button" title="Zoom: klik voor meer keuzes" aria-haspopup="menu">100%</button>');
     $('#pvZoom').onclick = () => { if (typeof NAV === 'undefined') return; if (NAV.menuOpen()){ NAV.sluitMenus(); return; } const r = $('#pvZoom').getBoundingClientRect();
-      NAV.menu([['in', 'Inzoomen', 'Ctrl +'], ['uit', 'Uitzoomen', 'Ctrl −'], ['fit', 'Passend maken', 'Ctrl 0'], ['sel', 'Naar gekozen blok', 'Shift 2', !(B.bewerken && sel)],
-        null, ['50', '50%'], ['100', '100% (ware grootte)'], ['200', '200%']], {x: r.left, y: r.bottom + 4}, zoomActie, 'Zoom afdrukblad'); };
+      NAV.menu([['in', 'Inzoomen', 'Ctrl +'], ['uit', 'Uitzoomen', 'Ctrl −'], ['fit', 'Passend maken', 'Ctrl 0'], ['100', '100% (ware grootte)', 'Shift 0'], ['sel', 'Naar gekozen blok', 'Shift 2', !(B.bewerken && sel)],
+        null, ['50', '50%'], ['200', '200%'], null, ...NAV.wielItems()], {x: r.left, y: r.bottom + 4}, zoomActie, 'Zoom afdrukblad'); };
     const box = $('#pvPages');
+    const schuifMet = (dx, dy) => { const s0 = schuifStart(); if (s0) plaats(s0.w, s0.L - dx, s0.T - dy); };
     box.addEventListener('wheel', ev => {
-      const muis = typeof NAV !== 'undefined' && NAV.isMuis(ev);
-      if (ev.ctrlKey || ev.metaKey){ ev.preventDefault(); zetZoom(sc * (typeof NAV !== 'undefined' ? NAV.zoomFactor(ev) : (ev.deltaY > 0 ? 1/1.15 : 1.15)), ev.clientX, ev.clientY); return; }
-      if (B.bewerken && muis && !ev.shiftKey){ ev.preventDefault(); zetZoom(sc * (ev.deltaY > 0 ? 1/1.15 : 1.15), ev.clientX, ev.clientY); }
-      // anders: gewoon scrollen (touchpad schuift in twee richtingen)
+      const nav = typeof NAV !== 'undefined';
+      if (ev.ctrlKey || ev.metaKey){ ev.preventDefault(); zetZoom(sc * (nav ? NAV.zoomFactor(ev) : (ev.deltaY > 0 ? 1/1.15 : 1.15)), ev.clientX, ev.clientY); return; }
+      if (B.bewerken && nav && !ev.shiftKey && NAV.isMuis(ev) && NAV.wielZoomt()){ ev.preventDefault(); zetZoom(sc * (ev.deltaY > 0 ? 1/1.15 : 1.15), ev.clientX, ev.clientY); return; }
+      // schuiven (touchpad in twee richtingen; muiswiel in de lijst); Shift = opzij
+      ev.preventDefault();
+      const k = ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 600 : 1;
+      let dx = ev.deltaX * k, dy = ev.deltaY * k; if (ev.shiftKey && !dx){ dx = dy; dy = 0; }
+      schuifMet(dx, dy);
     }, {passive: false});
     let gz = null;
-    box.addEventListener('gesturestart', ev => { ev.preventDefault(); gz = sc; });
-    box.addEventListener('gesturechange', ev => { ev.preventDefault(); if (gz) zetZoom(gz * ev.scale, ev.clientX, ev.clientY); });
+    box.addEventListener('gesturestart', ev => { ev.preventDefault(); gz = {z: sc, a: ankerBij(ev.clientX, ev.clientY)}; });
+    box.addEventListener('gesturechange', ev => { ev.preventDefault(); if (gz) zetZoom(gz.z * ev.scale, ev.clientX, ev.clientY, gz.a); });
     box.addEventListener('gestureend', ev => { ev.preventDefault(); gz = null; });
     let ruimte = false, pan = null;
+    const vingers = new Map(); let knijp = null;
     box.addEventListener('mousedown', ev => { if (ev.button === 1) ev.preventDefault(); });
     box.addEventListener('pointerdown', ev => {
-      if (!(ev.button === 1 || (ruimte && ev.button === 0))) return;
+      if (!bladen().length) return;
+      if (ev.pointerType === 'touch'){
+        vingers.set(ev.pointerId, [ev.clientX, ev.clientY]);
+        if (vingers.size === 2){   // tweede vinger: knijpen (een blok dat de eerste vinger pakte, blijft staan)
+          ev.preventDefault(); ev.stopPropagation(); sleep = null; pan = null;
+          const [a, b] = [...vingers.values()], m = [(a[0] + b[0])/2, (a[1] + b[1])/2];
+          knijp = {z: sc, d: Math.max(10, Math.hypot(a[0] - b[0], a[1] - b[1])), a: ankerBij(m[0], m[1])}; return; }
+        if (vingers.size > 2) { ev.stopPropagation(); return; }
+        if (B.bewerken && ev.target.closest('.bb')) return;   // een vinger op een blok: blok verslepen
+      } else if (!(ev.button === 1 || (ruimte && ev.button === 0))) return;
       ev.preventDefault(); ev.stopPropagation();   // niet ook een blok pakken
-      pan = {x: ev.clientX, y: ev.clientY, l: box.scrollLeft, t: box.scrollTop, id: ev.pointerId}; box.classList.add('pv-pannen');
+      const s0 = schuifStart(); if (!s0) return;
+      pan = Object.assign(s0, {x: ev.clientX, y: ev.clientY, id: ev.pointerId}); box.classList.add('pv-pannen');
       try { box.setPointerCapture(ev.pointerId); } catch(e){}
     }, true);
-    box.addEventListener('pointermove', ev => { if (!pan) return; box.scrollLeft = pan.l - (ev.clientX - pan.x); box.scrollTop = pan.t - (ev.clientY - pan.y); });
-    const panKlaar = () => { pan = null; box.classList.remove('pv-pannen'); };
-    box.addEventListener('pointerup', panKlaar); box.addEventListener('pointercancel', panKlaar);
+    box.addEventListener('pointermove', ev => {
+      if (ev.pointerType === 'touch' && vingers.has(ev.pointerId)){ vingers.set(ev.pointerId, [ev.clientX, ev.clientY]);
+        if (knijp && vingers.size >= 2){ ev.stopPropagation(); const [a, b] = [...vingers.values()], m = [(a[0] + b[0])/2, (a[1] + b[1])/2];
+          zetZoom(knijp.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / knijp.d, m[0], m[1], knijp.a); return; } }
+      if (!pan || ev.pointerId !== pan.id) return; plaats(pan.w, pan.L + (ev.clientX - pan.x), pan.T + (ev.clientY - pan.y));
+    }, true);
+    const panKlaar = ev => {
+      if (ev.pointerType === 'touch'){ vingers.delete(ev.pointerId); if (vingers.size < 2) knijp = null; }
+      if (pan && ev.pointerId === pan.id){ pan = null; box.classList.remove('pv-pannen'); }
+    };
+    box.addEventListener('pointerup', panKlaar, true); box.addEventListener('pointercancel', panKlaar, true);
     const ruimteUit = () => { ruimte = false; box.classList.remove('pv-ruimte'); };
     document.addEventListener('keyup', ev => { if (ev.key === ' ') ruimteUit(); });
     window.addEventListener('blur', ruimteUit);
     // bij openen van het afdrukscherm: passend
-    if (typeof openPrint === 'function'){ const open = openPrint; openPrint = function(){ zoom = null; return open.apply(this, arguments); }; }
+    if (typeof openPrint === 'function'){ const open = openPrint; openPrint = function(){ zoom = null; ofs = null; return open.apply(this, arguments); }; }
+    // spatie alleen voor schuiven als er geen knop of veld de focus heeft (anders drukt spatie die knop gewoon in)
+    const knopFocus = () => typeof NAV !== 'undefined' ? NAV.knopFocus() : !!(document.activeElement && document.activeElement !== document.body && document.activeElement.closest('button,a[href],summary,select,input,textarea,[role=button]'));
     document.addEventListener('keydown', ev => {
       if ($('#printView').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.querySelector('dialog[open]')) return;
       const ctrl = ev.ctrlKey || ev.metaKey, k = ev.key, c = ev.code, stop = () => { ev.preventDefault(); ev.stopImmediatePropagation(); if (typeof NAV !== 'undefined') NAV.sluitMenus(); };
-      if (k === ' ' && !ctrl){ ev.preventDefault(); ruimte = true; box.classList.add('pv-ruimte'); return; }
+      if (k === ' ' && !ctrl){ if (knopFocus() || (typeof NAV !== 'undefined' && NAV.menuOpen())) return; ev.preventDefault(); ruimte = true; box.classList.add('pv-ruimte'); return; }
       if (ctrl && !ev.altKey && (k === '+' || k === '=' || c === 'NumpadAdd')){ stop(); zoomActie('in'); return; }
       if (ctrl && !ev.altKey && (k === '-' || k === '_' || c === 'NumpadSubtract')){ stop(); zoomActie('uit'); return; }
       if (ctrl && !ev.altKey && (k === '0' || c === 'Digit0' || c === 'Numpad0')){ stop(); zoomPassend(); return; }
+      if (!ctrl && !ev.altKey && ev.shiftKey && c === 'Digit0'){ stop(); zetZoom(1); return; }
       if (!ctrl && !ev.altKey && ev.shiftKey && c === 'Digit1'){ stop(); zoomPassend(); return; }
       if (!ctrl && !ev.altKey && ev.shiftKey && c === 'Digit2'){ stop(); zoomBlok(); return; }
     }, true);

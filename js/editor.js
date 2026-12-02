@@ -223,8 +223,8 @@ function restore(str){ const o = JSON.parse(str); DATA.settings = o.s; o.p.forEa
     const v=(o.u||[])[i]||0; if ((p._ulv||0)!==v && UL[p.id] && UL[p.id][v]){ const U=UL[p.id][v]; p._ulv=v; p.underlay=U.src; if (U.url) p.underlayUrl=U.url; else delete p.underlayUrl; } });  calInit(); }
 function pushUndo(){ undoStack.push(snapshot()); if (undoStack.length>150) undoStack.shift(); redoStack = []; markDirty(); }
 function keepSel(){ sel=sel.filter(id=>findEl(id)[1]); }   // selectie houden voor wat na ongedaan maken nog bestaat
-function undo(){ if(!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); keepSel(); markDirty(); render(); }
-function redo(){ if(!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); keepSel(); markDirty(); render(); }
+function undo(){ if(!undoStack.length) return; const voor=snapshot(); redoStack.push(voor); restore(undoStack.pop()); keepSel(); markDirty(); render(); if (typeof NAV!=='undefined') NAV.naHerstel(voor, 'Ongedaan gemaakt'); }
+function redo(){ if(!redoStack.length) return; const voor=snapshot(); undoStack.push(voor); restore(redoStack.pop()); keepSel(); markDirty(); render(); if (typeof NAV!=='undefined') NAV.naHerstel(voor, 'Opnieuw gedaan'); }
 const DKEY = 'ontruimingsplattegronden-concept:' + location.pathname;
 let draftTimer = null;
 function markDirty(){
@@ -630,7 +630,7 @@ cv.addEventListener('pointerdown', ev => {
   cv.setPointerCapture(ev.pointerId);
   if (VIEWMODE){ altPick=null; drag={k:'pan', sx:ev.clientX, sy:ev.clientY, v:{...view[P().id]}}; cv.classList.add('pan'); return; }
   const m = toMap(ev);
-  if (ev.button===1 || spaceDown){ drag={k:'pan', sx:ev.clientX, sy:ev.clientY, v:{...view[P().id]}}; cv.classList.add('pan'); return; }
+  if (ev.button===1 || spaceDown || tool==='hand'){ drag={k:'pan', sx:ev.clientX, sy:ev.clientY, v:{...view[P().id]}}; cv.classList.add('pan'); return; }
   if (zAlign){ zAlignClick(ev); return; }
   if (tool==='wall'){ wallToolDown(ev); return; }
   if (tool.startsWith('open:')){ placeOpening(tool.slice(5), toMapF(ev)); return; }
@@ -714,7 +714,8 @@ cv.addEventListener('pointerup', ev => {
   if (drag && WALL_DRAGS.includes(drag.k)){ const d=drag; drag=null; wallDragUp(ev, d); return; }
   if (drag && OBJ_DRAGS.includes(drag.k)){ const d=drag; drag=null; objDragUp(ev, d); return; }
   if (drag && drag.k==='box'){ const d=drag; drag=null; boxSelect(d);
-    if (d.onWall && Math.hypot(ev.clientX-d.sx, ev.clientY-d.sy)<4) flashWarn('De muren staan op slot. Zet links "Muren en deuren bewerken" aan om ze te verschuiven.'); return; }
+    if (d.onWall && Math.hypot(ev.clientX-d.sx, ev.clientY-d.sy)<4) flashWarn('De muren staan op slot. Zet links "Muren en deuren bewerken" aan om ze te verschuiven.');
+    else if (typeof NAV!=='undefined') NAV.naKader(d, ev); return; }
   if (drag && drag.k==='rect' && rectDraft){
     const x=Math.min(rectDraft.x0,rectDraft.x1), y=Math.min(rectDraft.y0,rectDraft.y1), w=Math.abs(rectDraft.x1-rectDraft.x0), h=Math.abs(rectDraft.y1-rectDraft.y0);
     if (rectDraft.t==='gum'){ if (w>3 && h>3) gumRect(x,y,w,h); else flashWarn('Sleep een rechthoek over het stukje dat weg moet.'); }
@@ -766,7 +767,7 @@ document.addEventListener('keydown', ev => {
   if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='z'){ ev.preventDefault(); ev.shiftKey?redo():undo(); return; }
   if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='y'){ ev.preventDefault(); redo(); return; }
   if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='d'){ ev.preventDefault(); duplicate(); return; }
-  if (ev.key===' '){ spaceDown=true; ev.preventDefault(); return; }
+  if (ev.key===' ' && !(typeof NAV!=='undefined' && NAV.knopFocus())){ spaceDown=true; ev.preventDefault(); return; }
   if (ev.key==='Alt'){ ev.preventDefault(); }
   if (ev.key==='Escape' && drag && drag.moved && drag.k!=='pan' && undoStack.length){   // slepen afbreken: terug naar hoe het was
     const d=drag; drag=null; restore(undoStack.pop()); wfx=null; openGhost=null; objFx=null; objGhost=null; cv.classList.remove('wdrag'); if (d.k==='move'||d.k==='v'||d.k==='rs') {} updateSaveState(); render(); flash('Slepen afgebroken.'); return; }
@@ -816,8 +817,10 @@ function duplicate(){ if(!sel.length) return; const p=P();
   if (forced) flashWarn('Kopie gezet, maar op deze muur was geen vrije plek: schuif hem zelf naar de goede plek.'); }
 
 /* ---------------- UI: tabs, gereedschap, palet ---------------- */
+const TOOL_TIP = {select:'Selecteren (V): klik of sleep een kader', hand:'Schuiven (H): sleep om de kaart te verschuiven. Kan ook met spatie ingedrukt of de middelste muisknop'};
 const TOOLS = [
   ['select','Selecteren','<path d="M5 3l14 8-6 2-2 6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'],
+  ['hand','Schuiven','<path d="M8 13V6a1.5 1.5 0 013 0v5m0-1V4.5a1.5 1.5 0 013 0V11m0-1V6.5a1.5 1.5 0 013 0V15a6 6 0 01-6 6h-.8a6 6 0 01-4.7-2.3L4.2 15.6a1.5 1.5 0 012.3-1.9L8 15.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'],
   ['route','Vluchtroute','<path d="M3 18h7V8h11" fill="none" stroke="#7fcf98" stroke-width="5"/><path d="M15 5l4 3-4 3" fill="none" stroke="currentColor" stroke-width="2"/>'],
   ['loc','Ophang&shy;locatie','<path d="M12 21s-6-6-6-11a6 6 0 0112 0c0 5-6 11-6 11z" fill="#2B3990"/><circle cx="12" cy="10" r="2.3" fill="#fff"/>'],
   ['text','Tekst','<path d="M5 6h14M12 6v13" fill="none" stroke="currentColor" stroke-width="2.4"/>'],
@@ -836,7 +839,7 @@ function renderTabs(){
   $('#tabs').querySelectorAll('.tab').forEach(b=>b.onclick=()=>{ if (wdraft && wdraft.pts.length>=2) finishWall(true); cur=+b.dataset.i; sel=[]; draft=null; wdraft=null; whover=null; openGhost=null; objGhost=null; xhov=null; if (!bkOn() && (BK_TOOLS.includes(tool) || tool==='wall' || tool.startsWith('open:') || tool.startsWith('obj:'))) tool='select'; renderTools(); renderTabs(); if(!view[P().id]) fit(); else applyView(); render(); renderCompass(); renderLib(); });
 }
 function renderTools(){
-  const btn = ([k,n,ic])=>`<button class="tool ${tool===k && !(k==='wall' && wallK)?'on':''}" data-t="${k}"><svg viewBox="0 0 24 24">${ic}</svg>${n}</button>`;
+  const btn = ([k,n,ic])=>`<button class="tool ${tool===k && !(k==='wall' && wallK)?'on':''}" data-t="${k}"${TOOL_TIP[k]?` title="${TOOL_TIP[k]}"`:''}><svg viewBox="0 0 24 24">${ic}</svg>${n}</button>`;
   $('#tools').innerHTML = TOOLS.filter(t=>MODE!=='cal' || (t[0]!=='loc' && (bkOn() || !BK_TOOLS.includes(t[0])))).map(t=>MODE==='cal' && t[0]==='route' ? ['route','Compartiment&shy;grens',`<path d="M3 18h7V7h11" fill="none" stroke="${CCOL}" stroke-width="2.6" stroke-dasharray="6 2 1.5 2"/>`] : t).map(btn).join('');
   $('#tools2').innerHTML = TOOLS_BUILD.map(btn).join('')+`<button class="tool ${tool==='wall' && wallK==='scheiding'?'on':''}" data-tsch="scheiding" title="Scheidingswand tekenen (gaas- of systeemwand in de fabriek)"><svg viewBox="0 0 24 24"><path d="M4 20V5h15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="3.2 2.2"/><circle cx="4" cy="20" r="2.2" fill="#1e66f5"/><circle cx="19" cy="5" r="2.2" fill="#1e66f5"/></svg>Scheidingswand</button><button class="tool ${tool==='wall' && wallK==='doek'?'on':''}" data-tsch="doek" title="Scheidingsdoek tekenen (zwaar doek of gordijn, bijv. rond een ATEX-zone)"><svg viewBox="0 0 24 24"><path d="M3 12q2.25 -5 4.5 0t4.5 0t4.5 0t4.5 0" fill="none" stroke="#6a2c91" stroke-width="2.2"/><circle cx="3" cy="12" r="2" fill="#1e66f5"/><circle cx="21" cy="12" r="2" fill="#1e66f5"/></svg>Doek</button><button class="tool ${tool==='wall' && wallK && wallK!=='scheiding' && wallK!=='doek'?'on':''}" data-tsch="lijn" title="Lijn, stippellijn, hekwerk of leuning tekenen (kies de soort hieronder)"><svg viewBox="0 0 24 24"><path d="M3 19L21 5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h7" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.4 2"/><circle cx="3" cy="19" r="2" fill="#1e66f5"/><circle cx="21" cy="5" r="2" fill="#1e66f5"/></svg>Lijn</button>`;
   document.querySelectorAll('#tools .tool, #tools2 .tool[data-t]').forEach(b=>b.onclick=()=>{ if (b.dataset.t==='wall' && wallK){ wallK=''; wallKind='binnen'; if (tool==='wall'){ renderTools(); return; } } setTool(tool===b.dataset.t && b.dataset.t!=='select' ? 'select' : b.dataset.t); });
@@ -870,7 +873,7 @@ function setTool(t){
   if (!t.startsWith('obj:')) objGhost=null;
   if (t!=='wall'){ wdraft=null; whover=null; } else if (tool!=='wall') sel=[];
   if (t==='wall' || t.startsWith('open:') || t.startsWith('obj:')){ const b=$('#buildSec'); if (b && !b.open) b.open=true; }
-  tool=t; cv.classList.toggle('place', t.startsWith('place:') || t.startsWith('open:') || t.startsWith('obj:')); cv.classList.toggle('draw', ['route','atex','wis','inzet','text','loc','wall'].includes(t) || t.startsWith('zone:'));
+  tool=t; cv.classList.toggle('hand', t==='hand'); cv.classList.toggle('place', t.startsWith('place:') || t.startsWith('open:') || t.startsWith('obj:')); cv.classList.toggle('draw', ['route','atex','wis','inzet','text','loc','wall'].includes(t) || t.startsWith('zone:'));
   renderTools(); renderPalette(); updateHint(); renderCanvas(); renderProps(); renderChips();
 }
 function updateHint(){
@@ -883,6 +886,7 @@ function updateHint(){
   else if (tool==='gum') h=`<span>Sleep een rechthoek over een stukje van een <b>tekening</b> (deur, trap, machine) om alleen dát stukje weg te gummen. De rest van de tekening blijft staan.</span><span><kbd>Ctrl+Z</kbd> = terug</span>`;
   else if (tool==='wis') h=`<span>Sleep een rechthoek om iets op de onderlegger <b>wit af te dekken</b>.</span>`;
   else if (tool==='inzet') h=`<span>Sleep een rechthoek om een <b>kader</b> te maken, bijv. rond een verdieping die naast de begane grond is getekend. De kop vul je daarna rechts in.</span>`;
+  else if (tool==='hand') h=`<span><b>Schuiven</b>: sleep om de kaart te verschuiven.</span><span><kbd>V</kbd> of <kbd>Esc</kbd> = terug naar selecteren · <kbd>Ctrl</kbd>+scrollen = zoomen</span>`;
   else if (tool==='text') h=`<span>Klik waar de <b>tekst</b> moet komen.</span>`;
   else if (tool==='loc') h=`<span>Klik op de plek waar de plattegrond <b>komt te hangen</b>.</span>`;
   else if (tool.startsWith('open:')) h = `<span>Klik op een <b>muur</b> om de ${esc(OPEN_T[tool.slice(5)].n.toLowerCase())} te plaatsen; hij klikt vast in de dichtstbijzijnde muur.</span><span>Slepen uit de lijst kan ook · <kbd>Esc</kbd> stoppen</span>`;
@@ -3227,6 +3231,18 @@ function setMode(m){
 $('#bHome').onclick = showHome; $('#bHome').onkeydown = ev=>{ if (ev.key==='Enter' || ev.key===' '){ ev.preventDefault(); showHome(); } };
 $('#home').querySelectorAll('.hcard').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 
+function standTerug(){
+  const s = Bewaren.stand && Bewaren.stand(); if (!s || s.home) return false;
+  const i = DATA.parts.findIndex(q=>q.id===s.deel); if (i<0) return false;
+  cur = i; setMode(s.mode==='cal' ? 'cal' : 'ontr');
+  const id = P().id; if (s.vr) vrot[id] = s.vr;
+  if (s.view && s.view.w>0 && s.view.h>0) view[id] = s.view;
+  if (Array.isArray(s.sel)) sel = s.sel.filter(x=>findEl(x)[1]);
+  if (s.tool==='hand') setTool('hand');
+  applyView(); render(); renderCompass();
+  flash('Bijgewerkt met de versie die in een ander tabblad is bewaard. Je zit nog op dezelfde plek.');
+  return true;
+}
 /* ---------------- start ---------------- */
 { const b=$('#buildSec'); try { b.open = localStorage.getItem('opg-fold-build')==='1'; } catch(e){} b.querySelector('summary').addEventListener('click',()=>setTimeout(()=>{ try{ localStorage.setItem('opg-fold-build', b.open?'1':'0'); }catch(e){} },0)); }   // alleen een klik van de gebruiker wordt onthouden   // standaard ingeklapt: symbolen staan direct in beeld
 cv.classList.toggle("wlock", !wallEdit); renderWallLock(); renderCompass();
@@ -3235,4 +3251,4 @@ fixWallDefaults();
 buildDefs(); renderTabs(); renderTools(); renderPalette(); fit(); render(); renderChips(); if (HOST){ document.body.classList.add('host'); cloudInit(); } else { checkDraft(); showOffBanner(); }
 { const hm=(location.hash||'').slice(1), d=new URLSearchParams(location.search).get('d'), di=d ? DATA.parts.findIndex(q=>q.id===d) : -1;
   if (di>=0){ cur=di; if (VIEWMODE) setViewMode(false, true); naInlezenBezig=true; setMode('ontr'); naInlezenBezig=false; history.replaceState(null,'',location.pathname+'?p='+encodeURIComponent(Bewaren.id)); naInlezen(); }
-  else if (hm==='ontr' || hm==='cal') setMode(hm); else showHome(); }   // eerst kiezen: ontruimings- of brandweerplattegronden (#ontr / #cal in de link slaat dit over)
+  else if (hm==='ontr' || hm==='cal') setMode(hm); else if (!standTerug()) showHome(); }   // eerst kiezen: ontruimings- of brandweerplattegronden (#ontr / #cal in de link slaat dit over)

@@ -17,7 +17,17 @@ const Bewaren = (() => {
       return r;
     });
   }
-  function herlaad(){ herladen = true; location.reload(); }
+  // herladen met de versie uit een ander tabblad: eerst onthouden waar je was (versie, gebouwdeel, weergave), zodat de
+  // tekentafel daar terugkomt in plaats van op het keuzescherm "Wat wil je bewerken?"
+  const STAND = 'spirix-plattegrond-stand:' + id;
+  function onthoudStand(){
+    try {
+      /* global MODE, cur, view, vrot, sel, tool */
+      const home = !document.getElementById('home') || !document.getElementById('home').hidden, p = DATA.parts[cur];   // eslint-disable-line no-undef
+      sessionStorage.setItem(STAND, JSON.stringify({t: Date.now(), home, mode: MODE, deel: p && p.id, view: p && view[p.id], vr: p && vrot[p.id] || 0, sel: sel.slice(0, 500), tool}));   // eslint-disable-line no-undef
+    } catch(e){}
+  }
+  function herlaad(){ herladen = true; onthoudStand(); location.reload(); }
   // eigen dialoog (de tekentafel gebruikt #dlgAsk voor haar eigen vragen); antwoord = sleutel van de knop, of null bij Esc
   function vraag(tekst, knoppen){
     let d = document.getElementById('dlgBewaren');
@@ -62,6 +72,8 @@ const Bewaren = (() => {
     get record(){ return rec; },
     get herladen(){ return herladen; },
     get verwijderd(){ return weg; },
+    // eenmalig: de plek van vóór het herladen (hooguit een minuut oud), of null
+    stand(){ try { const s = JSON.parse(sessionStorage.getItem(STAND) || 'null'); sessionStorage.removeItem(STAND); return s && Date.now() - s.t < 60000 ? s : null; } catch(e){ return null; } },
     _koppel(r){ rec = r; basis = Opslag.stempel(r);
       try { kanaal = new BroadcastChannel('spirix-plattegrond');
         kanaal.onmessage = ev => { const m = ev.data || {}; if (m.id !== id || herladen) return;
