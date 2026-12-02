@@ -441,6 +441,31 @@ function compLegendSVG(){ return `<svg viewBox="0 0 46 20" class="wide"><path d=
 // opslag (brandweer): nummer per gebouwdeel, in de volgorde van plaatsen; korte tekst onder het symbool
 function storeNumbers(syms){ const m=new Map(); let i=0; for (const e of syms) if (STORE.has(e.t)) m.set(e.id, ++i); return m; }
 function storeTag(e){ if (!STORE.has(e.t)) return ''; const a=String(e.stof||'').trim(), b=String(e.qty||'').trim(); return a&&b ? `${a} · ${b}` : a||b; }
+/* Is de onderlegger echt doorzichtig? (ulAlpha zegt alleen dat het zo bedoeld is.) Een dekkende onderlegger, zoals de JPEG of
+   witte PNG uit het inlezen, zou vluchtroutes en Atex-zones afdekken; die komen er dan altijd bovenop. Zolang het beeld nog niet
+   bekeken is, geldt: dekkend. Zo staat alles wat voor de veiligheid getekend is altijd op het blad en in de PDF. */
+const UL_DOOR = new Map();
+let ulT = null;
+function ulDoorzichtig(p){
+  if (!p.ulAlpha) return false;
+  const src = p.underlay || '';
+  if (!src) return true;
+  if (/^data:image\/jpe?g/i.test(src)) return false;
+  const v = UL_DOOR.get(src);
+  if (v !== undefined) return v === true;
+  UL_DOOR.set(src, 'bezig');
+  ulMeet(src).then(d => { UL_DOOR.set(src, d); if (d){ clearTimeout(ulT); ulT = setTimeout(() => { try { renderCanvas(); if (!$('#printView').hidden) renderPrint(); } catch(e){} }, 0); } }, () => UL_DOOR.set(src, false));
+  return false;
+}
+// veel doorzichtige pixels en nauwelijks dekkend wit; een gegumd gat in een dekkende scan telt dus niet als doorzichtig
+async function ulMeet(src){
+  const im = new Image(); im.src = src; await im.decode();
+  const f = Math.min(1, 400 / Math.max(im.naturalWidth, im.naturalHeight, 1)), w = Math.max(1, Math.round(im.naturalWidth*f)), h = Math.max(1, Math.round(im.naturalHeight*f));
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(im, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data, n = w*h; let door = 0, wit = 0;
+  for (let i = 0; i < d.length; i += 4){ if (d[i+3] < 128) door++; else if (d[i+3] > 200 && d[i] > 225 && d[i+1] > 225 && d[i+2] > 225) wit++; }
+  return door > n*0.05 && wit < n*0.2;
+}
 function partInner(p, th, opt){
   const ed = !!opt.edit, cal = !!opt.cal, R = p.__raw || p;
   const s = SZ()*(p.symScale||1)*(cal?1.2:1)*(opt.symMul||1), rw = RW(p);   // brandweerversie: symbolen iets groter   // cal: brandweerversie (eigen symbolen en teksten, geen vluchtroutes)
@@ -448,21 +473,22 @@ function partInner(p, th, opt){
   const dim = ed && !sel.length && !draft && (tool==='select' || tool==='wall' || tool.startsWith('open:') || tool.startsWith('obj:')) ? ' opacity=".6"' : '';
   // doorzichtige onderlegger: vluchtroutes liggen eronder, zodat lijnen van de tekening erover lopen (zoals op het origineel)
   const AB = cal ? R : p, ae = cal ? false : ed;   // wis-, atex- en kadervlakken horen bij de bouwkunde: in de brandweerversie alleen tonen
-  let h = p.ulAlpha ? (opt.sub ? '' : `<rect x="0" y="0" width="${p.w}" height="${p.h}" fill="#fff"/>`) + areasSVG(AB, ae, 'atex') + (cal ? '' : routesSVG(p, ed, dim)) : '';
+  const ULA = ulDoorzichtig(p);
+  let h = ULA ? (opt.sub ? '' : `<rect x="0" y="0" width="${p.w}" height="${p.h}" fill="#fff"/>`) + areasSVG(AB, ae, 'atex') + (cal ? '' : routesSVG(p, ed, dim)) : '';
   if (!opt.sub) h += `<image class="ul" href="${p.underlay}" x="0" y="0" width="${p.w}" height="${p.h}" preserveAspectRatio="none"${ed && underFaded() ? ' opacity=".38"' : ''}/>`;
   // overzicht: de echte plattegronden van de gebouwdelen (met hun brandweersymbolen), elk op zijn plek en schaal; niet aan te klikken
   if (R.compose && !opt.sub) for (const c of R.compose){ const q=DATA.parts.find(z=>z.id===c.id); if (!q) continue; const prev=WALL_MIN_PRINT; WALL_MIN_PRINT=7/c.s;
     h += `<g transform="translate(${c.x},${c.y}) scale(${c.s})" style="pointer-events:none">${partInner(q, th, {cal:true, sub:true, symMul:(p.symScale||1)/c.s/(q.symScale||1)})}</g>`; WALL_MIN_PRINT=prev; }
   if (ed && showRef) h += `<image href="${p.ref}" x="0" y="0" width="${p.w}" height="${p.h}" opacity="${refOp}" preserveAspectRatio="none" style="pointer-events:none"/>`;
   // vlakken (bij een doorzichtige onderlegger liggen Atex-zones al onder de vluchtroutes, zoals op het origineel)
-  h += areasSVG(AB, ae, p.ulAlpha ? 'wis' : null);
+  h += areasSVG(AB, ae, ULA ? 'wis' : null);
   // machines, stellingen, werkbanken, kasten, tafels, opslag (onder de muren)
   h += objectsSVG(p, th, ed);
   // muren
   h += wallsSVG(p, ed);
   // deuren en ramen
   h += openingsSVG(p, ed);
-  if (!p.ulAlpha && !cal) h += routesSVG(p, ed, dim);
+  if (!ULA && !cal) h += routesSVG(p, ed, dim);
   h += inzetSVG(AB, ae, th);
   const CL = key => R.compose ? calList(R, key) : (R[key]||[]);   // overzicht: eigen items + die van de gebouwdelen
   if (cal && !opt.sub) h += zonesSVG(CL('calAreas'), ed, 1);
@@ -741,6 +767,7 @@ document.addEventListener('keydown', ev => {
   if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='z'){ ev.preventDefault(); ev.shiftKey?redo():undo(); return; }
   if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='y'){ ev.preventDefault(); redo(); return; }
   if ((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='d'){ ev.preventDefault(); duplicate(); return; }
+  if ((ev.ctrlKey||ev.metaKey) && !ev.altKey && ev.key.toLowerCase()==='a'){ ev.preventDefault(); selectAll(); return; }
   if (ev.key===' '){ spaceDown=true; ev.preventDefault(); return; }
   if (ev.key==='Alt'){ ev.preventDefault(); }
   if (ev.key==='Escape' && drag && drag.moved && drag.k!=='pan' && undoStack.length){   // slepen afbreken: terug naar hoe het was
@@ -2550,7 +2577,8 @@ function eraseRect(p, r, walls){
 // onderlegger: rechthoek definitief wit maken (nieuwe versie; Ctrl+Z zet de vorige terug)
 async function bakeWhite(p, r){
   ulInit(p); const img=new Image(); img.src=p.underlay; await img.decode();
-  const c=document.createElement('canvas'); c.width=p.w; c.height=p.h; const g=c.getContext('2d'); g.drawImage(img,0,0,p.w,p.h); if (p.ulAlpha) g.clearRect(r.x,r.y,r.w,r.h); else { g.fillStyle='#fff'; g.fillRect(r.x,r.y,r.w,r.h); }
+  const door = !!p.ulAlpha && !/^data:image\/jpe?g/i.test(p.underlay||'') && await ulMeet(p.underlay).catch(()=>false);
+  const c=document.createElement('canvas'); c.width=p.w; c.height=p.h; const g=c.getContext('2d'); g.drawImage(img,0,0,p.w,p.h); if (door) g.clearRect(r.x,r.y,r.w,r.h); else { g.fillStyle='#fff'; g.fillRect(r.x,r.y,r.w,r.h); }
   const blob=await new Promise(res=>c.toBlob(res,'image/png'));
   let url=null; if (HOST){ if (!CLOUD.assets) throw new Error('geen opslag voor plaatjes'); url=(await CLOUD.assets.upload(blob)).url; }
   const src = url || await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.readAsDataURL(blob); });
@@ -2787,6 +2815,16 @@ function selHover(ev){
   if (ou){ if (whov || xhov!==ou.id){ whov=null; xhov=ou.id; renderWallOverlay(); } return; }
   wallHover(ev); objHover(ev);
 }
+// Ctrl+A: alles wat je op dit gebouwdeel kunt bewerken (muren en deuren alleen als muren bewerken aan staat), zoals het selectiekader
+function selectAll(){
+  if (tool!=='select') setTool('select');
+  const p=P(), ids=[];
+  for (const k of ['symbols','routes','labels','locations','areas']) for (const e of p[k]) ids.push(e.id);
+  if (bkOn()) for (const o of (p.objects||[])) ids.push(o.id);
+  if (p.walls && wallEdit && bkOn()){ for (const s of p.walls.segs) ids.push(s.id); for (const o of (p.openings||[])) ids.push(o.id); }
+  sel=[...new Set(ids)]; render();
+  flash(sel.length ? `${sel.length} geselecteerd. Sleep er één om alles samen te verplaatsen; Delete verwijdert ze; Esc heft de selectie op.` : 'Er staat nog niets op dit gebouwdeel om te selecteren.');
+}
 function boxSelect(d){
   const x0=Math.min(d.x0,d.x1), x1=Math.max(d.x0,d.x1), y0=Math.min(d.y0,d.y1), y1=Math.max(d.y0,d.y1);
   if ((x1-x0)/kpx()<4 && (y1-y0)/kpx()<4){ renderWallOverlay(); return; }
@@ -2999,13 +3037,13 @@ function pagesFor(what){
 }
 function openPrint(what){
   if (MODE==='cal'){ const vis=calParts(); printSel = what && what.startsWith('cal:') ? what : 'cal:'+P().id;
-    $('#pvWhat').innerHTML = [['cal:all', `Alles (${vis.length} brandweerplattegronden)`], ...vis.map(p=>['cal:'+p.id, p.name])].map(([v,n])=>`<option value="${v}" ${v===printSel?'selected':''}>${esc(n)}</option>`).join('');
+    $('#pvWhat').innerHTML = [['cal:all', `Alles (${vis.length} brandweerplattegrond${vis.length===1?'':'en'})`], ...vis.map(p=>['cal:'+p.id, p.name])].map(([v,n])=>`<option value="${v}" ${v===printSel?'selected':''}>${esc(n)}</option>`).join('');
     $('#printView').hidden=false; renderPrint(); return; }
   printSel = what || (sel.length===1 && findEl(sel[0])[0]==='locations' ? 'loc:'+sel[0] : (P().locations[0] ? 'loc:'+P().locations[0].id : 'part'));
   const opts = [];
   DATA.parts.forEach(p=>p.locations.forEach(o=>opts.push([`loc:${o.id}`, `${o.name}`])));
   opts.unshift(['part', `Alle locaties van ${P().name} (${P().locations.length})`]);
-  opts.unshift(['all', `Alles (${DATA.parts.reduce((n,p)=>n+p.locations.length,0)} plattegronden)`]);
+  { const n=DATA.parts.reduce((n,p)=>n+p.locations.length,0); opts.unshift(['all', `Alles (${n} plattegrond${n===1?'':'en'})`]); }
   $('#pvWhat').innerHTML = opts.map(([v,n])=>`<option value="${v}" ${v===printSel?'selected':''}>${esc(n)}</option>`).join('');
   $('#printView').hidden=false; renderPrint();
 }

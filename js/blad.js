@@ -3,7 +3,8 @@
    Een blad is een lijst blokken met een plek en maat in millimeters op A3 (A4 wordt verkleind).
    DATA.settings.blad = {ontr: sjabloon, cal: sjabloon}. Draait na js/editor.js en gebruikt diens functies. */
 /* global DATA, MODE, P, partInner, rotBox, legendHTML, calLegendHTML, textHTML, northSVG, rotImgSVG, esc, storeRows, calTableHTML, brwText,
-   calParts, pushUndo, markDirty, printSel:writable, paper, pagesFor, flash, renderPrint:writable, pageHTML:writable, DEFAULT_TEXTS, clone, uid */
+   calParts, pushUndo, markDirty, printSel:writable, paper, pagesFor, flash, renderPrint:writable, pageHTML:writable, DEFAULT_TEXTS, clone, uid,
+   snapshot, undo, redo, undoStack, redoStack */
 
 const BLAD = (() => {
   const $ = s => document.querySelector(s);
@@ -146,6 +147,11 @@ const BLAD = (() => {
   /* ---------- indeling bewerken ---------- */
   let sel = null, sleep = null, sc = 1;
   const B = {bewerken: false};
+  // een stap in Ongedaan maken alleen als er echt iets veranderde (voor = snapshot() van vóór de wijziging)
+  function stapAls(voor){
+    if (snapshot() === voor) return false;
+    undoStack.push(voor); if (undoStack.length > 150) undoStack.shift(); redoStack.length = 0; markDirty(); return true;
+  }
   function huidig(){ const list = pagesFor(printSel); return list[0] || null; }
   function isCal(){ return !!(printSel && printSel.startsWith('cal:')); }
   function teken(){
@@ -166,9 +172,9 @@ const BLAD = (() => {
     ev.preventDefault(); ev.stopPropagation();
     const b = blok(id); if (!b) return;
     if (sel !== id){ sel = id; teken(); }
-    pushUndo();
+    const voor = snapshot();   // pas bij loslaten een stap in Ongedaan maken, en alleen als het blok echt verschoof
     sleep = {id, g, x0: ev.clientX, y0: ev.clientY, b0: {x: b.x, y: b.y, w: b.w, h: b.h}};
-    const mv = e => beweeg(e), up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); sleep = null; markDirty(); teken(); };
+    const mv = e => beweeg(e), up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); sleep = null; stapAls(voor); teken(); };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   }
   function beweeg(ev){
@@ -240,7 +246,7 @@ const BLAD = (() => {
   }
   function bindPaneel(T, b){
     const on = (id, ev, fn) => { const x = document.getElementById(id); if (x) x[ev] = fn; };
-    const wijzig = (fn, opnieuw = true) => { pushUndo(); fn(); markDirty(); if (opnieuw) teken(); else { const h = huidig(); if (h){ const el = document.querySelector('.bw-in'); if (el){ el.innerHTML = bladHTML(h[0], h[1], isCal(), sel); teken(); } } } };
+    const wijzig = (fn, opnieuw = true) => { const voor = snapshot(); fn(); stapAls(voor); if (opnieuw) teken(); else { const h = huidig(); if (h){ const el = document.querySelector('.bw-in'); if (el){ el.innerHTML = bladHTML(h[0], h[1], isCal(), sel); teken(); } } } };
     on('bwVoorbeeld', 'onchange', e => { const k = e.target.value; if (!k) return; wijzig(() => { const cal = isCal(), oud = sjabloon(cal), n = nieuwSjabloon(k, cal); n.hoofdkleur = oud.hoofdkleur; n.lettertype = oud.lettertype; DATA.settings.blad[cal ? 'cal' : 'ontr'] = n; sel = null; }); flash('Nieuwe indeling. Ongedaan maken kan met Ctrl+Z.'); });
     document.querySelectorAll('#bwStand button').forEach(x => x.onclick = () => wijzig(() => {
       const st = x.dataset.s === '1'; if (st === T.staand) return;
@@ -300,7 +306,18 @@ const BLAD = (() => {
     $('#printView').insertAdjacentHTML('beforeend', '<aside id="bwPaneel" class="bw-paneel"></aside>');
     $('#pvBack').addEventListener('click', () => { if (B.bewerken) aanUit(false); });
     document.addEventListener('keydown', ev => {
-      if (!B.bewerken || !sel || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+      if (!B.bewerken || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+      // Ongedaan maken / opnieuw voor de indeling (de tekentafel zelf luistert niet zolang het afdrukscherm open is)
+      const ctrl = ev.ctrlKey || ev.metaKey, k = ev.key.toLowerCase();
+      if (ctrl && (k === 'z' || k === 'y')){
+        ev.preventDefault(); ev.stopImmediatePropagation();
+        const terug = k === 'z' && !ev.shiftKey, n = (terug ? undoStack : redoStack).length;
+        if (!n){ flash(terug ? 'Er is niets meer om ongedaan te maken.' : 'Er is niets om opnieuw te doen.'); return; }
+        if (terug) undo(); else redo();
+        if (sel && !blok(sel)) sel = null;
+        teken(); return;
+      }
+      if (!sel) return;
       const b = blok(sel); if (!b) return;
       const st = ev.shiftKey ? 10 : 1, d = {ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st]}[ev.key];
       if (d){ ev.preventDefault(); ev.stopImmediatePropagation(); pushUndo(); b.x += d[0]; b.y += d[1]; markDirty(); teken(); }

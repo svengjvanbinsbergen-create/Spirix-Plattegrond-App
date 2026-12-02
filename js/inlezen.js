@@ -203,14 +203,19 @@ const Inlezen = (() => {
     on('iKleur', 'onchange', e => { W.opt.kleur = e.target.checked; maakSchoon(); teken(); });
     on('iUit', 'onchange', e => { W.opt.uit = e.target.checked; maakSchoon(); teken(); });
     on('iOpnieuw', 'onclick', () => { W.schaalPts = []; paneel(); teken(); });
-    on('iSchaal', 'onclick', () => {
-      const m = parseFloat(String($('#iMeter').value).replace(',', '.')); if (!(m > 0)){ $('#iMeter').focus(); return; }
-      const [a, b] = W.schaalPts, L = Math.hypot(b[0]-a[0], b[1]-a[1]); if (L < 5) return;
-      W.mPerPx = m / L; W.schaalM = String(m).replace('.', ','); W.schaalPts = []; paneel(); teken(); });
+    on('iSchaal', 'onclick', () => { if (schaalUitVeld() === 'fout'){ $('#iMeter').focus(); return; } paneel(); teken(); });
     on('iMurenAan', 'onchange', e => { W.murenAan = e.target.checked; if (W.murenAan && !W.graaf) zoekMuren(); paneel(); teken(); });
     on('iGev', 'oninput', e => { W.opt.gev = +e.target.value; clearTimeout(tm); tm = setTimeout(() => { zoekMuren(); paneel(); teken(); }, 150); });
     on('iDubbel', 'onchange', e => { W.opt.dubbel = e.target.checked; zoekMuren(); paneel(); teken(); });
     on('iDeuren', 'onchange', e => { W.opt.deuren = e.target.checked; zoekMuren(); paneel(); teken(); });
+  }
+  /* de ingevulde lengte toepassen (ook als je meteen op Verder klikt): 'leeg' als er niets is ingevuld, 'fout' bij een onbruikbare waarde */
+  function schaalUitVeld(){
+    const veld = $('#iMeter'); if (!veld || W.schaalPts.length !== 2) return 'leeg';
+    const t = String(veld.value).trim(); if (!t) return 'leeg';
+    const m = parseFloat(t.replace(',', '.')), [a, b] = W.schaalPts, L = Math.hypot(b[0]-a[0], b[1]-a[1]);
+    if (!(m > 0) || L < 5) return 'fout';
+    W.mPerPx = m / L; W.schaalM = String(m).replace('.', ','); W.schaalPts = []; return 'ok';
   }
   function maakSchoon(){ W.schoon = W.opt.uit ? null : Herkennen.opschonen(W.recht, W.opt.licht, W.opt.zw, W.opt.kleur); }
   function zoekMuren(){
@@ -234,7 +239,9 @@ const Inlezen = (() => {
       try { W.recht = isHeel() ? W.bron : Herkennen.rechtzetten(W.bron, W.hoeken); } catch(e){ bezig(false); alert('Rechtzetten lukte niet: zet de vier bolletjes op vier verschillende hoeken.'); return; }
       bezig(true, 'Opschonen…'); await pauze(); maakSchoon(); bezig(false); W.stap = 'schoon'; }
     else if (W.stap === 'schoon'){ W.schaalPts = []; W.stap = 'schaal'; }
-    else if (W.stap === 'schaal'){ bezig(true, 'Muren zoeken…'); await pauze(); if (W.murenAan) zoekMuren(); bezig(false); W.stap = 'muren'; }
+    else if (W.stap === 'schaal'){
+      if (schaalUitVeld() === 'fout'){ $('#iMeter').focus(); $('#iMeter').select(); return; }
+      bezig(true, 'Muren zoeken…'); await pauze(); if (W.murenAan) zoekMuren(); bezig(false); W.stap = 'muren'; }
     else if (W.stap === 'muren'){ return afronden(); }
     void i; paneel(); teken();
   }
@@ -255,7 +262,8 @@ const Inlezen = (() => {
       const lijnwerk = W.soort === 'dxf' || W.soort === 'leeg' || (W.schoon && (W.opt.zw || !W.opt.kleur));
       const underlay = naar(im, lijnwerk ? 0 : 0.88);
       const ref = W.recht && W.recht !== im ? naar(W.recht, 0.85) : underlay;
-      const deel = nieuwDeel({name: W.naam || 'Gebouwdeel', w, h, underlay, ref});
+      // de onderlegger is dekkend (wit, JPEG of PNG): vluchtroutes en zones komen erbovenop (ulAlpha alleen voor echt doorzichtige onderleggers)
+      const deel = nieuwDeel({name: W.naam || 'Gebouwdeel', w, h, underlay, ref, ulAlpha: false});
       if (W.mPerPx) deel.scale = Math.round(W.mPerPx / f * 1e5) / 1e5;
       if (W.murenAan && W.graaf && W.graaf.segs.length){
         const g = W.graaf, r = v => Math.round(v*f*10)/10;

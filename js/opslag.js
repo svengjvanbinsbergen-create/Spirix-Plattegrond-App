@@ -24,11 +24,28 @@ const Opslag = (() => {
     });
   }
   const nieuwId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const stempel = r => r ? r.stempel || r.gewijzigd || '' : '';   // versie van een record (oudere records hebben alleen gewijzigd)
   return {
     nieuwId,
     alle: () => tx('readonly', s => s.getAll()).then(l => (l||[]).sort((a,b) => (b.gewijzigd||'').localeCompare(a.gewijzigd||''))),
     lees: id => tx('readonly', s => s.get(id)),
-    bewaar: rec => { rec.gewijzigd = new Date().toISOString(); return tx('readwrite', s => s.put(rec)).then(() => rec); },
+    bewaar: rec => { rec.gewijzigd = new Date().toISOString(); rec.stempel = nieuwId(); return tx('readwrite', s => s.put(rec)).then(() => rec); },
+    // alleen bewaren als het opgeslagen record nog de versie is die deze pagina kent (verwacht = stempel(...) van die versie).
+    // Lezen en schrijven in één transactie, zodat een ander tabblad er niet tussen kan komen.
+    // Geeft {ok:true} of {ok:false, conflict:true, ander:<het nieuwere record>}.
+    bewaarAls: async (rec, verwacht) => {
+      const db = await open();
+      return new Promise((res, rej) => {
+        const t = db.transaction(STORE, 'readwrite'), s = t.objectStore(STORE), g = s.get(rec.id); let uit = {ok: true};
+        g.onsuccess = () => {
+          const oud = g.result;
+          if (oud && stempel(oud) !== verwacht){ uit = {ok: false, conflict: true, ander: oud}; return; }
+          rec.gewijzigd = new Date().toISOString(); rec.stempel = nieuwId(); s.put(rec);
+        };
+        t.oncomplete = () => res(uit); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+      });
+    },
+    stempel,
     verwijder: id => tx('readwrite', s => s.delete(id)),
     // vraag de browser om de opslag niet zomaar op te ruimen
     vastzetten: () => { try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch(e){} }

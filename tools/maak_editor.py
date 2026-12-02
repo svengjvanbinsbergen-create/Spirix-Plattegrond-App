@@ -4,8 +4,13 @@
 Gebruik: python3 tools/maak_editor.py <prototype-editor.js> js/editor.js
 Het prototype bewaarde in zichzelf of in een Claude-artefact; hier bewaart js/laden.js in de browser (IndexedDB).
 Elke vervanging moet precies passen; anders stopt het script, zodat niets stilletjes misgaat.
+Wijzig js/editor.js niet met de hand: zet een wijziging hier of in tools/editor_reparaties.py, anders verdwijnt hij bij de volgende omzetting.
 """
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from editor_reparaties import pas_toe  # noqa: E402  reparaties bovenop het prototype (zie dat bestand)
 
 src, dst = sys.argv[1], sys.argv[2]
 s = open(src, encoding="utf-8").read()
@@ -100,5 +105,9 @@ zet("$('#bExport').onclick = openExport;", "")
 zet("$('#bImport').onclick = openImport;", "")
 
 # een leeg gebouwdeel zonder onderlegger mag geen kapotte afbeelding geven
+
+# reparaties na het prototype (vluchtroutes boven een dekkende onderlegger, Ctrl+A, ...): tools/editor_reparaties.py
+s = pas_toe(s)
+
 open(dst, "w", encoding="utf-8").write(s)
 print("editor.js gemaakt,", len(s), "tekens")

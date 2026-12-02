@@ -1,22 +1,57 @@
 "use strict";
 /* Spirix Plattegrond · project laden in de tekentafel en automatisch bewaren in de browser */
+/* Twee tabbladen met hetzelfde project: elk tabblad onthoudt welke versie (stempel) het kent. Bewaren schrijft alleen als het
+   opgeslagen record nog die versie is; anders vraagt het of je de andere versie wilt laden of de jouwe wilt bewaren.
+   Een BroadcastChannel meldt het andere tabblad meteen dat er bewaard is. */
 const Bewaren = (() => {
   const q = new URLSearchParams(location.search), id = q.get('p');
-  let rec = null, timer = null, bezig = false, nogEens = false;
+  let rec = null, timer = null, bezig = false, nogEens = false, basis = '', herladen = false, kanaal = null;
+  function schrijf(){
+    rec.data = JSON.parse(JSON.stringify(DATA));   // eslint-disable-line no-undef
+    if (rec.data.settings && rec.data.settings.bedrijf) rec.naam = rec.data.settings.bedrijf;
+    return Opslag.bewaarAls(rec, basis).then(r => {
+      if (r.ok){ basis = Opslag.stempel(rec); try { if (kanaal) kanaal.postMessage({id, stempel: basis}); } catch(e){} }
+      return r;
+    });
+  }
+  // keuze bij een conflict: 'laden', 'mijn' of null (dialoog gesloten: niets doen, bij de volgende wijziging opnieuw vragen)
+  function vraagConflict(ander){
+    const d = document.getElementById('dlgAsk'), wanneer = ander && ander.gewijzigd ? new Date(ander.gewijzigd).toLocaleTimeString('nl-NL', {hour: '2-digit', minute: '2-digit'}) : '';
+    document.getElementById('askMsg').textContent = `Dit project is${wanneer ? ' om ' + wanneer : ''} in een ander tabblad of venster gewijzigd. Welke versie wil je houden? `
+      + 'Met "Andere versie laden" herlaadt deze pagina met die versie; wat je hier nog niet had bewaard, gaat dan verloren. '
+      + 'Met "Mijn versie bewaren" overschrijft wat je hier ziet de versie uit het andere tabblad.';
+    document.getElementById('askYes').textContent = 'Andere versie laden';
+    document.getElementById('askNo').textContent = 'Mijn versie bewaren';
+    return new Promise(res => {
+      const klaar = v => { d.onclose = null; res(v); };
+      document.getElementById('askYes').onclick = () => { d.close(); klaar('laden'); };
+      document.getElementById('askNo').onclick = () => { d.close(); klaar('mijn'); };
+      d.oncancel = () => klaar(null);
+      if (d.open) d.close();
+      d.showModal();
+    });
+  }
   const B = {
     id, fout: null,
     get record(){ return rec; },
-    _koppel(r){ rec = r; },
+    _koppel(r){ rec = r; basis = Opslag.stempel(r);
+      try { kanaal = new BroadcastChannel('spirix-plattegrond'); kanaal.onmessage = ev => { const m = ev.data || {}; if (m.id === id && m.stempel && m.stempel !== basis) B.nu(); }; } catch(e){ kanaal = null; } },
+    get herladen(){ return herladen; },
     straks(){ clearTimeout(timer); timer = setTimeout(() => B.nu(), 900); },
     async nu(){
       clearTimeout(timer);
-      if (!rec) return false;
+      if (!rec || herladen) return false;
       if (bezig){ nogEens = true; return true; }
       bezig = true; let ok = true;
       try {
-        rec.data = JSON.parse(JSON.stringify(DATA));   // eslint-disable-line no-undef
-        if (rec.data.settings && rec.data.settings.bedrijf) rec.naam = rec.data.settings.bedrijf;
-        await Opslag.bewaar(rec); B.fout = null; dirty = false;   // eslint-disable-line no-undef
+        let r = await schrijf();
+        if (r.conflict){
+          const keus = await vraagConflict(r.ander);
+          if (keus === 'laden'){ herladen = true; location.reload(); bezig = false; return false; }
+          if (keus === 'mijn'){ basis = Opslag.stempel(r.ander); r = await schrijf(); }
+        }
+        if (r.ok){ B.fout = null; dirty = false; }   // eslint-disable-line no-undef
+        else { ok = false; B.fout = new Error('Dit project is in een ander tabblad gewijzigd'); B.fout.conflict = true; }
       } catch(e){ console.warn('bewaren mislukt', e); ok = false; B.fout = e; }
       bezig = false;
       try { updateSaveState(); } catch(e){}   // eslint-disable-line no-undef
@@ -54,5 +89,5 @@ const Bewaren = (() => {
   Bewaren._koppel(rec);
   document.getElementById('laden').remove();
   Opslag.vastzetten();
-  window.addEventListener('pagehide', () => { if (dirty) Bewaren.nu(); });   // eslint-disable-line no-undef
+  window.addEventListener('pagehide', () => { if (dirty && !Bewaren.herladen) Bewaren.nu(); });   // eslint-disable-line no-undef
 })();
