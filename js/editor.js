@@ -214,8 +214,8 @@ function calInit(){ for (const p of DATA.parts){ if (!Array.isArray(p.calSymbols
 const SZ = () => DATA.settings.iconSize;
 
 /* ---------------- undo / dirty / concept ---------------- */
-const EDITABLE = ['symbols','routes','areas','labels','locations','north','rev','checked','name','walls','openings','objects','scale','routeWidth','ulAlpha','calSymbols','calLabels','calLines','calAreas','compose','wallsNorm'];
-const OPTIONAL = ['walls','openings','objects','scale','routeWidth','ulAlpha','calSymbols','calLabels','calLines','calAreas','compose','wallsNorm'];   // mogen ontbreken (oudere bestanden)
+const EDITABLE = ['symbols','routes','areas','labels','locations','north','rev','checked','name','walls','openings','objects','scale','routeWidth','ulAlpha','calSymbols','calLabels','calLines','calAreas','compose','wallsNorm','legendExtra','w','h'];
+const OPTIONAL = ['walls','openings','objects','scale','routeWidth','ulAlpha','calSymbols','calLabels','calLines','calAreas','compose','wallsNorm','legendExtra'];   // mogen ontbreken (oudere bestanden)
 const UL = {};   // onderlegger-versies per deel: [{src, url}], index 0 = zoals geladen
 function ulInit(p){ if (!UL[p.id]) UL[p.id]=[{src:p.underlay, url:p.underlayUrl||null}]; }
 function snapshot(){ return JSON.stringify({v:2, s:DATA.settings, p:DATA.parts.map(p => Object.fromEntries(EDITABLE.map(k=>[k,p[k]]))), u:DATA.parts.map(p=>p._ulv||0)}); }
@@ -976,7 +976,7 @@ function renderProps(){
     <label class="check"><input type="checkbox" id="pChecked" ${p.checked?'checked':''}> <span>Gecontroleerd tijdens rondgang${p.checked?`<br><span class="muted">op ${esc(p.checked)}</span>`:''}</span></label>
     <button class="btn danger" id="pDelPart" style="margin-top:8px">Gebouwdeel verwijderen…</button>
   </div>
-  ${p.checked?'':`<div class="sec" style="padding:8px 14px"><p class="note warn" style="margin:0;padding:5px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="De symbolen zijn automatisch overgenomen uit de oude plattegrond. Zet Toon oude plattegrond aan om te vergelijken, en loop daarna een rondgang om te controleren of alles nog klopt."><b>Concept</b> · nog niet gecontroleerd tijdens een rondgang</p></div>`}
+  ${p.checked?'':`<div class="sec" style="padding:8px 14px"><p class="note warn" style="margin:0;padding:5px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="De symbolen zijn automatisch overgenomen uit de oude plattegrond. Zet Toon oude plattegrond aan om te vergelijken, en loop daarna een rondgang om te controleren of alles nog klopt."><b>Nog niet gecontroleerd</b> tijdens een rondgang</p></div>`}
   ${wallOverviewHTML(p)}
   ${objOverviewHTML(p)}
   ${fold('locs', `Ophanglocaties (${p.locations.length})`, `
@@ -1117,7 +1117,8 @@ function bindProps(){
       pushUndo(); const sx=img.naturalWidth/p.w, sy=img.naturalHeight/p.h;
       if (keep){ if (p.walls){ for(const n of p.walls.nodes){ n.x=Math.round(n.x*sx); n.y=Math.round(n.y*sy); } if (p.scale) p.scale/=Math.sqrt(sx*sy); }
         for(const s of [...p.symbols,...p.labels,...p.locations]){s.x=Math.round(s.x*sx); s.y=Math.round(s.y*sy);} for(const a of p.areas){a.x*=sx;a.y*=sy;a.w*=sx;a.h*=sy;} for(const o of (p.objects||[])){o.x=r1(o.x*sx);o.y=r1(o.y*sy);o.w=r1(o.w*sx);o.h=r1(o.h*sy);} for(const r of p.routes) r.pts=r.pts.map(q=>[Math.round(q[0]*sx),Math.round(q[1]*sy)]); }
-      p.underlay=url||rd.result; p.ref=url||rd.result; delete p.ulAlpha; if (url) p.underlayUrl=url; p.w=img.naturalWidth; p.h=img.naturalHeight; markDirty(); fit(); render(); };
+      ulInit(p); UL[p.id].push({src:url||rd.result, url}); p._ulv=UL[p.id].length-1;
+      p.underlay=url||rd.result; p.ref=url||rd.result; delete p.ulAlpha; if (url) p.underlayUrl=url; else delete p.underlayUrl; p.w=img.naturalWidth; p.h=img.naturalHeight; markDirty(); fit(); render(); };
       img.src=rd.result; };
     rd.readAsDataURL(f);
   });
@@ -3136,7 +3137,9 @@ function readImport(txt){
     if (!p){ miss.push(q.name||q.id||'?'); continue; }
     const diff=IMP_KEYS.filter(k=>k in q && !same(q[k], p[k]));
     rows.push({p, q, diff}); }
-  const setDiff = d.settings && !same(d.settings, DATA.settings);
+  if (d.settings) delete d.settings.revisie;   // de status nooit overnemen
+  const zonderStatus = s => { const o = Object.assign({}, s); delete o.revisie; return o; };
+  const setDiff = d.settings && !same(d.settings, zonderStatus(DATA.settings));
   IMP={d, rows, setDiff};
   const nDiff=rows.filter(r=>r.diff.length).length;
   $('#imIntro').innerHTML = (nDiff||setDiff) ? `In de losse kopie zijn <b>${nDiff}</b> gebouwdeel${nDiff===1?'':'en'} anders dan hier${setDiff?', en de teksten/instellingen':''}. Vink aan wat je wilt overnemen.`
@@ -3159,7 +3162,7 @@ $('#imApply').onclick = () => {
   if (!IMP) return; const L=$('#imList'), sets=L.querySelector('input[data-set]'), picks=[...L.querySelectorAll('input[data-k]:checked')];
   if (!picks.length && !(sets && sets.checked)){ flashWarn('Niets aangevinkt.'); return; }
   pushUndo(); const done=new Set();
-  if (sets && sets.checked) DATA.settings=Object.assign(DATA.settings, clone(IMP.d.settings));
+  if (sets && sets.checked){ const ns=clone(IMP.d.settings); delete ns.revisie; DATA.settings=Object.assign(DATA.settings, ns); }
   for (const c of picks){ const r=IMP.rows[+c.dataset.part], k=c.dataset.k, p=r.p, v=r.q[k];
     if (v===null || v===undefined){ if (OPTIONAL.includes(k) || k==='legendExtra') delete p[k]; else p[k]=null; } else p[k]=clone(v);
     if (k==='walls'){ if (r.q.wallsNorm) p.wallsNorm=r.q.wallsNorm; else delete p.wallsNorm; }

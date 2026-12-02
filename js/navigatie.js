@@ -278,6 +278,9 @@ const NAV = (() => {
   N.naHerstel = (voor, wat) => {
     if (!$('#printView').hidden || !$('#home').hidden) return;
     let o, nu; try { o = JSON.parse(voor); nu = JSON.parse(snapshot()); } catch(e){ return; }
+    // de stap was een wijziging in de indeling van het afdrukblad: niet stil op de achtergrond, maar het blad laten zien
+    if (typeof BLAD !== 'undefined' && BLAD.toonIndeling && JSON.stringify((o.s || {}).blad || null) !== JSON.stringify((nu.s || {}).blad || null)){
+      BLAD.toonIndeling(`${wat} in de indeling van het afdrukblad (die stap stond als laatste in de geschiedenis). Daarom zie je nu het blad. Terug naar de tekening: "Terug naar bewerken".`); return; }
     const anders = []; (o.p || []).forEach((q, i) => { if (JSON.stringify(q) !== JSON.stringify(nu.p[i])) anders.push(i); });
     if (!anders.length || anders.includes(cur)) return;
     const zichtbaar = i => DATA.parts[i] && (MODE === 'cal' ? calParts().includes(DATA.parts[i]) : partVisible(DATA.parts[i]));

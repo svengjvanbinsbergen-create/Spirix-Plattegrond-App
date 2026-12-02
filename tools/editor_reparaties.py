@@ -195,6 +195,30 @@ function redo(){ if(!redoStack.length) return; const voor=snapshot(); undoStack.
      """function render(){ renderCanvas(); renderProps(); updateHint(); updateSaveState(); if (typeof NAV!=='undefined') NAV.balk(); }"""),
     ("""  tool=t; cv.classList.toggle('hand', t==='hand');""",
      """  tool=t; if (typeof NAV!=='undefined') setTimeout(NAV.balk, 0); cv.classList.toggle('hand', t==='hand');"""),
+
+    # 10. Ronde 5: "Concept" betekent nog maar een ding: de status van het plan (js/status.js). Een gebouwdeel dat nog niet
+    #     tijdens een rondgang is gecontroleerd, heet voortaan zo.
+    ("""><b>Concept</b> · nog niet gecontroleerd tijdens een rondgang</p>""",
+     """><b>Nog niet gecontroleerd</b> tijdens een rondgang</p>"""),
+
+    # 11. Ronde 7: overnemen uit een bestand neemt nooit de status van het plan mee (settings.revisie). Die hoort bij wat hier
+    #     is vastgesteld; neem je inhoud over, dan bepaalt js/status.js (vingerafdruk) of het plan nog vastgesteld is.
+    ("""  const setDiff = d.settings && !same(d.settings, DATA.settings);""",
+     """  if (d.settings) delete d.settings.revisie;   // de status nooit overnemen
+  const zonderStatus = s => { const o = Object.assign({}, s); delete o.revisie; return o; };
+  const setDiff = d.settings && !same(d.settings, zonderStatus(DATA.settings));"""),
+    ("""  if (sets && sets.checked) DATA.settings=Object.assign(DATA.settings, clone(IMP.d.settings));""",
+     """  if (sets && sets.checked){ const ns=clone(IMP.d.settings); delete ns.revisie; DATA.settings=Object.assign(DATA.settings, ns); }"""),
+
+    # 12. Ronde 7: ongedaan maken zet ook de legenda-aanvulling, de maat en een vervangen onderlegger terug (alles wat op het
+    #     blad komt hoort in de geschiedenis; anders klopt de inhoud na Ctrl+Z niet meer met wat er was vastgesteld).
+    ("""const EDITABLE = ['symbols','routes','areas','labels','locations','north','rev','checked','name','walls','openings','objects','scale','routeWidth','ulAlpha','calSymbols','calLabels','calLines','calAreas','compose','wallsNorm'];
+const OPTIONAL = ['walls','openings','objects','scale','routeWidth','ulAlpha','calSymbols','calLabels','calLines','calAreas','compose','wallsNorm'];""",
+     """const EDITABLE = ['symbols','routes','areas','labels','locations','north','rev','checked','name','walls','openings','objects','scale','routeWidth','ulAlpha','calSymbols','calLabels','calLines','calAreas','compose','wallsNorm','legendExtra','w','h'];
+const OPTIONAL = ['walls','openings','objects','scale','routeWidth','ulAlpha','calSymbols','calLabels','calLines','calAreas','compose','wallsNorm','legendExtra'];"""),
+    ("""      p.underlay=url||rd.result; p.ref=url||rd.result; delete p.ulAlpha; if (url) p.underlayUrl=url; p.w=img.naturalWidth; p.h=img.naturalHeight; markDirty(); fit(); render(); };""",
+     """      ulInit(p); UL[p.id].push({src:url||rd.result, url}); p._ulv=UL[p.id].length-1;
+      p.underlay=url||rd.result; p.ref=url||rd.result; delete p.ulAlpha; if (url) p.underlayUrl=url; else delete p.underlayUrl; p.w=img.naturalWidth; p.h=img.naturalHeight; markDirty(); fit(); render(); };"""),
 ]
 
 

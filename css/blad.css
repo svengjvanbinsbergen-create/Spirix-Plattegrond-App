@@ -36,13 +36,24 @@
 .bw .bb{cursor:move;outline:1px dashed rgba(30,102,245,.35);outline-offset:-1px}
 .bw .bb:hover{outline:2px solid rgba(30,102,245,.6)}
 .bw .bb.sel{outline:3px solid #1e66f5;z-index:5}
-.bw .bg-grip{position:absolute;display:none;background:#1e66f5;border:2px solid #fff;z-index:6}
+/* grepen op alle hoeken en zijkanten; even groot op elke zoom (--isc = 1 / zoom) */
+.bw .bg-grip{--g:calc(12px * var(--isc,1));position:absolute;display:none;width:var(--g);height:var(--g);background:#fff;border:calc(2px * var(--isc,1)) solid #1e66f5;border-radius:calc(3px * var(--isc,1));z-index:6;box-sizing:border-box}
 .bw .bb.sel .bg-grip{display:block}
-.bw .bg-grip[data-g=se]{right:0;bottom:0;width:7mm;height:7mm;cursor:nwse-resize;border-radius:1.5mm 0 0 0}
-.bw .bg-grip[data-g=e]{right:0;top:50%;width:3.5mm;height:12mm;margin-top:-6mm;cursor:ew-resize;border-radius:1mm 0 0 1mm}
-.bw .bg-grip[data-g=s]{bottom:0;left:50%;height:3.5mm;width:12mm;margin-left:-6mm;cursor:ns-resize;border-radius:1mm 1mm 0 0}
+.bw .bg-grip[data-g=nw]{left:0;top:0;cursor:nwse-resize}.bw .bg-grip[data-g=se]{right:0;bottom:0;cursor:nwse-resize}
+.bw .bg-grip[data-g=ne]{right:0;top:0;cursor:nesw-resize}.bw .bg-grip[data-g=sw]{left:0;bottom:0;cursor:nesw-resize}
+.bw .bg-grip[data-g=n]{top:0;left:50%;margin-left:calc(var(--g) / -2);cursor:ns-resize}.bw .bg-grip[data-g=s]{bottom:0;left:50%;margin-left:calc(var(--g) / -2);cursor:ns-resize}
+.bw .bg-grip[data-g=e]{right:0;top:50%;margin-top:calc(var(--g) / -2);cursor:ew-resize}.bw .bg-grip[data-g=w]{left:0;top:50%;margin-top:calc(var(--g) / -2);cursor:ew-resize}
+@media (pointer:coarse){.bw .bg-grip{--g:calc(22px * var(--isc,1))}}
+.bw .bb.laag .bg-grip:is([data-g=e],[data-g=w]),.bw .bb.smal .bg-grip:is([data-g=n],[data-g=s]){display:none}
+/* slimme hulplijnen en maten tijdens slepen (alleen in het scherm) */
+.bw-gids{position:absolute;inset:0;pointer-events:none;z-index:8}
+.bw-gids .gl{position:absolute;background:#E5197E}
+.bw-gids .gl-v{width:1px!important}.bw-gids .gl-h{height:1px!important}
+.bw-gids .gm{position:absolute;background:#E5197E;opacity:.85}
+.bw-gids .gm-v{width:1px!important}.bw-gids .gm-h{height:1px!important}
+.bw-gids .gm-lbl{position:absolute;transform:translate(-50%,-50%);background:#E5197E;color:#fff;font:700 11px/1.2 Nunito,Arial,sans-serif;padding:2px 5px;border-radius:4px;white-space:nowrap}
 #bwKnop.on{background:var(--green-l);border-color:#bfe2cd;color:var(--green-d);font-weight:700}
-@media print{.bw-paneel{display:none!important}}
+@media print{.bw-paneel,.bw-gids{display:none!important}}
 
 /* korte melding in het afdrukscherm (bijv. niets meer ongedaan te maken) */
 .bw-melding{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;max-width:min(520px,90vw);padding:10px 16px;border-radius:10px;background:#1f2328;color:#fff;font-size:14px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.25)}
@@ -57,3 +68,12 @@
 .bw-waarsch{font-size:12.5px;line-height:1.4;color:var(--danger,#c62828);margin:0 0 8px}
 .bw-pas .bw-waarsch:first-child{margin:0 0 8px}
 @media print{.bb-past-niet{display:none!important}.bb.past-niet{outline:none!important}}
+
+/* plek en maat van het gekozen blok in mm */
+.bw-maat{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 6px}
+.bw-maat .bw-f{margin:0}.bw-maat .bw-f span{font-weight:700}
+.bw-maat input{width:100%;min-width:0;padding:6px 6px}
+/* concept: schuin CONCEPT over het blad, duidelijk zichtbaar (ook grijs afgedrukt en op een donkere onderlegger): donkere letters
+   met een witte rand, samen ongeveer 30%; klikken gaat er dwars doorheen; nooit bij een vastgesteld plan */
+.blad-concept{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;overflow:hidden;pointer-events:none;opacity:.36}
+.blad-concept span{display:block;white-space:nowrap;line-height:1;font-weight:900;letter-spacing:.12em;color:#1f2328;-webkit-text-stroke:1.8mm #fff;paint-order:stroke fill;text-shadow:0 0 1.5mm #fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}

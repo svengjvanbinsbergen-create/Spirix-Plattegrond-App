@@ -11,15 +11,19 @@ Ontruimingsplattegronden en calamiteitenplattegronden voor de brandweer maken en
 
 | Pad | Wat |
 | --- | --- |
-| `index.html`, `js/start.js` | Startscherm: projecten, nieuw project, bestand openen |
+| `index.html`, `js/start.js` | Startscherm: projecten zoeken en sorteren, kaarten of lijst, status (concept / vastgesteld met datum, versie en door wie), projectnaam wijzigen, dupliceren, reservekopie, prullenbak (30 dagen; terugzetten of definitief verwijderen); ververst vanzelf als een ander tabblad iets bewaart |
 | `js/inlezen.js`, `js/herkennen.js`, `js/dxf.js` | Plattegrond inlezen en muren herkennen |
 | `bewerken.html`, `js/laden.js` | Tekentafel laden en automatisch bewaren |
 | `js/editor.js` | De tekentafel (gemaakt uit het prototype met `tools/maak_editor.py`; niet met de hand wijzigen) |
 | `tools/editor_reparaties.py` | Reparaties bovenop het prototype; `maak_editor.py` past ze als laatste toe (los: `python3 tools/editor_reparaties.py js/editor.js`) |
 | `js/navigatie.js` | Navigeren, selecteren en kopiëren/plakken op de tekentafel (zoals Figma en tldraw); draait na `editor.js` |
-| `js/blad.js`, `css/blad.css` | Afdrukblad met vrije indeling (ook zoomen op het blad) |
-| `js/opslag.js` | Opslag (IndexedDB) |
+| `js/blad.js`, `css/blad.css` | Afdrukblad met vrije indeling: slimme hulplijnen en maten, grepen op alle hoeken en zijkanten, pijltjestoetsen (ook zoomen op het blad) |
+| `js/opslag.js` | Opslag (IndexedDB), migratie (projectnaam los van de bedrijfsnaam), en `Revisie`: de status van het plan (één bron voor startscherm, tekentafel en blad) |
+| `js/status.js` | Status van het plan in de tekentafel: label bovenaan, venster, en een wijziging aan een vastgesteld plan maakt het weer concept (volgende versie) |
 | `tests/navigatie.test.js` | Playwright-test voor zoomen, schuiven, selecteren en kopiëren/plakken: `node tests/navigatie.test.js` |
+| `tests/start.test.js`, `tests/status.test.js`, `tests/indeling.test.js` | Playwright-tests voor het startscherm (met prullenbak en twee tabbladen), de status van het plan, en "Indeling aanpassen" op het afdrukblad: `node tests/<naam>.test.js` |
+| `tests/vaststelling.test.js` | Vastgesteld = vastgelegde inhoud: gebouwdeel toevoegen, onderlegger vervangen, overnemen uit een bestand en twee tabbladen maken een vastgesteld plan concept; de laatste versie gaat nooit omlaag: `node tests/vaststelling.test.js` |
+| `tests/upgrade.test.js` | Overgang van de vorige versie: maakt projecten met de oude code (uit git, commit f9ffc3f) en opent ze met deze versie op dezelfde origin; elk blad moet precies dezelfde tekstregels afdrukken: `node tests/upgrade.test.js` |
 | `vendor/pdfjs` | pdf.js 4.10.38 (Apache 2.0) om PDF's te lezen |
 
 Het oude losse HTML-bestand van het prototype open je via **Bestand openen** op het startscherm.
@@ -29,3 +33,14 @@ Het oude losse HTML-bestand van het prototype open je via **Bestand openen** op 
 Push naar `main` publiceert via GitHub Actions op Cloudflare Pages (project `spirix-plattegrond`). Nodig in Settings › Environments › `productie`: `CLOUDFLARE_API_TOKEN` en `CLOUDFLARE_ACCOUNT_ID`. Daarna in Cloudflare het eigen domein `plattegrond.spirix.nl` koppelen en bij TransIP een CNAME `plattegrond` naar `spirix-plattegrond.pages.dev.` zetten.
 
 Lokaal testen: `python3 -m http.server` in deze map en open http://localhost:8000.
+
+## Status van een plan en terug naar een oudere versie van de app
+
+Vaststellen legt een vingerafdruk vast van alles wat op de bladen komt (`Revisie.hash` in `js/opslag.js`). Het plan heet alleen
+vastgesteld zolang de inhoud die vingerafdruk heeft; elke andere inhoud wordt concept met het volgende versienummer, en de laatst
+vastgestelde versie gaat nooit omlaag. Bewaren (`Opslag.bewaar`/`bewaarAls`) controleert dat altijd.
+
+Terug naar de vorige versie van de app (zonder status en prullenbak) kan, maar die kent deze gegevens niet: projecten in de
+prullenbak staan daar gewoon weer in de lijst, de status (concept/vastgesteld, versie, datum) wordt genegeerd en het blad toont
+weer " · Vastgesteld: <door>" als "vastgesteld door" is ingevuld. Er gaat niets verloren: wie daarna weer deze versie opent,
+heeft de status terug (gewijzigde inhoud wordt dan concept).
