@@ -214,8 +214,11 @@
       // alleen de projectnaam; de bedrijfsnaam op de plattegronden blijft (die wijzig je in de tekentafel, Instellingen).
       // De stempel blijft gelijk: de inhoud is niet veranderd, een open tekentafel hoeft niet te herladen (en houdt de naam bij bewaren)
       const na = kopie(voor); na.naam = nieuw; na.schema = 2;
-      await Opslag.terugzetten(na); meld({id, naam: nieuw});
-      stap(`Naam gewijzigd in "${nieuw}"`, [[voor, kopie(na)]]);
+      // zonder bedrijfsnaam staat de projectnaam op de plattegronden: een vastgesteld plan wordt dan concept (nieuwe stempel,
+      // zodat een open tekentafel de status overneemt)
+      const anders = na.data && Revisie.controleer(na.data, nieuw); if (anders) na.stempel = Opslag.nieuwId();
+      await Opslag.terugzetten(na); meld(anders ? {id, naam: nieuw, stempel: na.stempel} : {id, naam: nieuw});
+      stap(`Naam gewijzigd in "${nieuw}"` + (anders ? `. Die naam staat op de plattegronden (er is geen bedrijfsnaam ingevuld), dus het plan is nu ${Revisie.label(inst(na))}` : ''), [[voor, kopie(na)]]);
       nogVerversen = false; await terugNaarKaart();
     };
     inp.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); af(true); } else if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); af(false); } });
@@ -272,7 +275,7 @@
       ev.preventDefault();
       const vast = d.querySelector('input[value="vastgesteld"]').checked;
       const voor = await vers(id); if (!voor){ d.close(); return; }
-      const na = kopie(voor), uit = Revisie.kies(na.data, {vast, datum: $('#stDatum').value, versie: $('#stVersie').value, door: $('#stDoor').value});
+      const na = kopie(voor), uit = Revisie.kies(na.data, {vast, datum: $('#stDatum').value, versie: $('#stVersie').value, door: $('#stDoor').value, naam: voor.naam});
       // versies gaan nooit terug: het venster blijft open en zegt welke versie wel kan
       if (uit.fout){ const x = $('#stVersie'); x.setCustomValidity(uit.fout); x.reportValidity(); x.focus(); x.select(); return; }
       d.onclose = null; d.close();

@@ -23,10 +23,11 @@ const STATUS = (() => {
     const r0 = S().revisie;
     if (r0 && typeof r0 === 'object' && r0.status === 'vastgesteld'){
       let geladen = null; try { geladen = JSON.parse(window.PLAN_OPSLAG || document.getElementById('plan-data').textContent); } catch(e){}
-      if (geladen && geladen.settings){ geladen.settings.revisie = JSON.parse(JSON.stringify(r0)); if (Revisie.controleer(geladen)){ S().revisie = geladen.settings.revisie; bijPiek(); return; } }
+      if (geladen && geladen.settings){ geladen.settings.revisie = JSON.parse(JSON.stringify(r0)); if (Revisie.controleer(geladen, window.PLAN_NAAM)){ S().revisie = geladen.settings.revisie; bijPiek(); return; } }
     }
     try { const T = S(); if (!T.texts && typeof DEFAULT_TEXTS !== 'undefined') T.texts = JSON.parse(JSON.stringify(DEFAULT_TEXTS)); if (typeof BLAD !== 'undefined'){ BLAD.sjabloon(false); BLAD.sjabloon(true); } } catch(e){}   // eslint-disable-line no-undef
-    const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld') r.hash = Revisie.hash(DATA);
+    // (en de afgedrukte bedrijfsnaam vastleggen als die nog niet bij de vaststelling stond; bewaard bij de volgende keer bewaren)
+    const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld'){ r.hash = Revisie.hash(DATA); if (typeof r.bedrijf !== 'string' && String(S().bedrijf || '').trim()) r.bedrijf = String(S().bedrijf).trim(); }
     bijPiek();
   }
 

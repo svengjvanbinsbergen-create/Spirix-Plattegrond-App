@@ -39,7 +39,7 @@ const Opslag = (() => {
       if (b) r.naam = b;
       r.schema = 2;
     }
-    if (r.data) Revisie.migreer(r.data);
+    if (r.data) Revisie.migreer(r.data, r.naam);
     return r;
   }
 
@@ -49,7 +49,7 @@ const Opslag = (() => {
     alle: () => tx('readonly', s => s.getAll()).then(l => (l||[]).map(migreer).sort((a,b) => (b.gewijzigd||'').localeCompare(a.gewijzigd||''))),
     lees: id => tx('readonly', s => s.get(id)).then(migreer),
     // elke keer bewaren: klopt een vastgesteld plan nog met wat er is vastgesteld? (anders concept, volgende versie)
-    bewaar: rec => { if (rec.data) Revisie.controleer(rec.data); rec.gewijzigd = new Date().toISOString(); rec.stempel = nieuwId(); return tx('readwrite', s => s.put(rec)).then(() => rec); },
+    bewaar: rec => { if (rec.data) Revisie.controleer(rec.data, rec.naam); rec.gewijzigd = new Date().toISOString(); rec.stempel = nieuwId(); return tx('readwrite', s => s.put(rec)).then(() => rec); },
     // alleen bewaren als het opgeslagen record nog de versie is die deze pagina kent (verwacht = stempel(...) van die versie).
     // Lezen en schrijven in één transactie, zodat een ander tabblad er niet tussen kan komen.
     // Geeft {ok:true}, {ok:false, conflict:true, ander:<het nieuwere record>} of {ok:false, weg:true} (verwijderd of in de prullenbak).
@@ -64,7 +64,7 @@ const Opslag = (() => {
           if (stempel(oud) !== verwacht){ uit = {ok: false, conflict: true, ander: oud}; return; }
           rec.naam = oud.naam; rec.schema = Math.max(oud.schema || 0, 2); delete rec.prullenbak;
           // de status: nooit een lagere "laatst vastgestelde versie" dan er al stond, en vastgesteld alleen als de inhoud klopt
-          if (rec.data && rec.data.settings){ Revisie.hoogste(rec.data.settings, oud.data && oud.data.settings && oud.data.settings.revisie); Revisie.controleer(rec.data); }
+          if (rec.data && rec.data.settings){ Revisie.hoogste(rec.data.settings, oud.data && oud.data.settings && oud.data.settings.revisie); Revisie.controleer(rec.data, rec.naam); }
           rec.gewijzigd = new Date().toISOString(); rec.stempel = nieuwId(); s.put(rec);
         };
         t.oncomplete = () => res(uit); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
@@ -131,12 +131,12 @@ const Revisie = {
     return Object.assign({status: 'vastgesteld', versie: 1, laatste: 1, oud: true}, dat ? {datum: dat} : {});
   },
   // bij lezen: status afleiden (vorige versie), de vingerafdruk van een vastgesteld plan zonder vingerafdruk (in het geheugen)
-  migreer(data){
+  migreer(data, naam){
     const s = data && data.settings; if (!s) return data;
     if (!s.revisie || typeof s.revisie !== 'object') s.revisie = Revisie.uitOud(data);
     // ook bij lezen: klopt de inhoud niet (meer) met wat er is vastgesteld, bijv. na bewerken in de vorige versie van de app,
     // dan is het concept (in het geheugen; bewaard bij de volgende keer bewaren)
-    Revisie.controleer(data);
+    Revisie.controleer(data, naam);
     return data;
   },
   /* ---------- vingerafdruk van wat er wordt afgedrukt ----------
@@ -166,12 +166,18 @@ const Revisie = {
   // klopt de inhoud nog met wat er is vastgesteld? Zo niet: concept, volgende versie. Geeft true als het veranderde.
   // Zonder vingerafdruk: alleen een plan uit de vorige versie (oud) neemt de huidige inhoud als vastgesteld aan; elk ander
   // "vastgesteld" zonder vingerafdruk (bijv. een met de hand bewerkte reservekopie) is niet aantoonbaar vastgesteld: concept.
-  controleer(data){
+  // naam: de projectnaam, als die bekend is. Zonder bedrijfsnaam komt die op de plattegronden (de tekentafel vult hem bij het
+  // openen in); daarom legt vaststellen ook de bedrijfsnaam vast zoals hij wordt afgedrukt (revisie.bedrijf), en is een andere
+  // projectnaam bij een lege bedrijfsnaam ook een wijziging. Een plan dat zonder die naam is vastgesteld (vóór deze versie): geen toets.
+  controleer(data, naam){
     const s = data && data.settings; if (!s || !s.revisie || s.revisie.status !== 'vastgesteld') return false;
     if (!s.revisie.hash){ if (s.revisie.oud){ s.revisie.hash = Revisie.hash(data); return false; } s.revisie = Revisie.naWijziging(s); return true; }
-    if (Revisie.hash(data) === s.revisie.hash) return false;
+    const druk = Revisie.drukNaam(data, naam);
+    if (Revisie.hash(data) === s.revisie.hash && !(typeof s.revisie.bedrijf === 'string' && druk && druk !== s.revisie.bedrijf)) return false;
     s.revisie = Revisie.naWijziging(s); return true;
   },
+  // de bedrijfsnaam zoals die op de plattegronden komt: de ingevulde bedrijfsnaam, anders de projectnaam ('' als onbekend)
+  drukNaam(data, naam){ const s = data && data.settings || {}; return String(s.bedrijf || '').trim() || String(naam || '').replace(/\s+/g, ' ').trim(); },
   // laatste gaat nooit omlaag (ook niet door ongedaan maken); een concept zit altijd boven de laatst vastgestelde versie;
   // een "vastgestelde" versie onder de laatste (bijv. teruggezet met ongedaan maken) is niet meer de geldende: concept
   hoogste(s, ...andere){
@@ -217,7 +223,7 @@ const Revisie = {
   // na een wijziging aan een vastgesteld plan: weer concept, met het volgende versienummer
   naWijziging(s){ const v = Revisie.van(s), laatste = Math.max(v.laatste || 0, v.status === 'vastgesteld' ? v.versie : 0);
     const r = {status: 'concept', versie: Math.max((v.versie || 1) + 1, laatste + 1), t: new Date().toISOString()}; if (laatste) r.laatste = laatste; return r; },
-  /* De status kiezen (startscherm en tekentafel gebruiken allebei dit). keuze = {vast, datum, versie, door}.
+  /* De status kiezen (startscherm en tekentafel gebruiken allebei dit). keuze = {vast, datum, versie, door, naam (projectnaam, als bekend)}.
      Geeft {fout} als het niet mag, anders {status, gewijzigd}. Vaststellen legt de vingerafdruk van de inhoud vast. De revisiedatum
      per gebouwdeel blijft; de datum van vaststellen staat apart onderaan ("Vastgesteld op …").
      Nog eens vaststellen (iets anders dan alleen opslaan) moet een hogere versie hebben. */
@@ -233,6 +239,7 @@ const Revisie = {
       s.vastgesteld = door;
       nieuw = {status: 'vastgesteld', datum, versie, laatste: versie, t};
       s.revisie = nieuw; nieuw.hash = Revisie.hash(data);
+      const druk = Revisie.drukNaam(data, keuze.naam); if (druk) nieuw.bedrijf = druk;
     } else {
       if (oud.status === 'concept' && !oud.oud) return {gewijzigd: false};
       nieuw = oud.status === 'vastgesteld' ? Revisie.naWijziging(s) : {status: 'concept', t};

@@ -157,7 +157,7 @@ const Bewaren = (() => {
   d.parts = d.parts || []; d.settings = d.settings || {};
   // de inhoud zoals hij in de opslag staat (vóór wat er bij het openen wordt aangevuld): daaraan toetst status.js de
   // vingerafdruk. Aanvullen bij het openen (bedrijfsnaam, standaardteksten, standaardindeling) maakt nooit concept.
-  window.PLAN_OPSLAG = JSON.stringify(d);
+  window.PLAN_OPSLAG = JSON.stringify(d); window.PLAN_NAAM = rec.naam || '';
   if (!d.settings.bedrijf) d.settings.bedrijf = rec.naam || '';
   if (!d.parts.some(p => !p.calOnly)){ location.replace('./?p=' + encodeURIComponent(rec.id) + '&toevoegen=1'); return; }
   document.getElementById('plan-data').textContent = JSON.stringify(d);

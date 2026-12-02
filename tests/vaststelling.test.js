@@ -99,6 +99,24 @@ async function open(ctx, basis, id, pfouten){
       ok(kaarten.every(k => /^Vastgesteld versie 3/.test(k.replace(/\s+/g, ' ').trim())), 'startscherm: alle vijf nog Vastgesteld versie 3', kaarten);
     }
 
+    console.log('== projectnaam wijzigen bij een plan zonder bedrijfsnaam (die naam staat op de plattegronden)');
+    { await st.evaluate(async () => { const d = nieuwDeel({ id: 'dn1', name: 'Hal', w: 400, h: 300 }); d.locations = [{ id: 'o1', name: 'K', x: 50, y: 50, rot: 0, lab: 'onder' }];
+        const data = leegProjectData('', ''); data.parts = [d]; await Opslag.bewaar({ id: 'n1', schema: 2, naam: 'Gemeente X', adres: '', gemaakt: new Date().toISOString(), data }); });
+      await st.reload(); await st.waitForTimeout(300);
+      await st.click('.proj[data-id="n1"] [data-a="status"]'); await st.waitForTimeout(150); await st.check('#dlgStatus input[value="vastgesteld"]'); await st.fill('#stVersie', '3'); await st.click('#stKnop'); await st.waitForTimeout(300);
+      let r = await lees(st, 'n1'); ok(r.data.settings.revisie.status === 'vastgesteld' && r.data.settings.revisie.bedrijf === 'Gemeente X', 'vaststellen legt de afgedrukte naam vast (projectnaam, want geen bedrijfsnaam)', r.data.settings.revisie);
+      { const e = await open(ctx, basis, 'n1', pfouten); ok(await pil(e) === 'Vastgesteld v3', 'openen: blijft Vastgesteld (de tekentafel vult dezelfde naam in)'); await e.close(); }
+      await st.click('.proj[data-id="n1"] .meer'); await st.click('.pmenu [data-a="naam"]'); await st.waitForTimeout(80); await st.keyboard.press('Control+a'); await st.keyboard.type('Gemeente Y'); await st.keyboard.press('Enter'); await st.waitForTimeout(300);
+      r = await lees(st, 'n1'); const kaart = await st.textContent('.proj[data-id="n1"] .pstatus'), toast = await st.evaluate(() => document.getElementById('startToast').textContent);
+      ok(r.data.settings.revisie.status === 'concept' && r.data.settings.revisie.versie === 4 && /Concept/.test(kaart) && /op de plattegronden/.test(toast), 'andere projectnaam (die op de plattegronden staat): Concept v4, met uitleg', { rev: r.data.settings.revisie, toast });
+      { const e = await open(ctx, basis, 'n1', pfouten); ok(await pil(e) === 'Concept v4' && await e.evaluate(() => DATA.settings.bedrijf) === 'Gemeente Y', 'tekentafel: Concept v4, met de nieuwe naam'); await e.close(); }
+      await st.keyboard.press('Escape'); await st.click('.proj[data-id="n1"] .pmeta'); await st.keyboard.press('Control+z'); await st.waitForTimeout(300);
+      r = await lees(st, 'n1'); ok(r.naam === 'Gemeente X' && r.data.settings.revisie.status === 'vastgesteld' && r.data.settings.revisie.versie === 3, 'Ctrl+Z: oude naam en weer Vastgesteld v3', { naam: r.naam, rev: r.data.settings.revisie });
+      // met een bedrijfsnaam: de projectnaam staat niet op de bladen, hernoemen verandert niets aan de status
+      await st.evaluate(async () => { const r = await Opslag.lees('v5'); r.naam = 'Plan v5 hernoemd'; await Opslag.terugzetten(r); });
+      ok((await lees(st, 'v5')).data.settings.revisie.status === 'vastgesteld', 'met een bedrijfsnaam: andere projectnaam laat het plan Vastgesteld');
+    }
+
     console.log('== bewerkt buiten deze versie (bijv. in de vorige versie van de app)');
     { await st.evaluate(() => new Promise(res => { const r = indexedDB.open('spirix-plattegrond', 1); r.onsuccess = () => { const t = r.result.transaction('projecten', 'readwrite'), s = t.objectStore('projecten'), g = s.get('v6');
         g.onsuccess = () => { const x = g.result; x.data.parts[0].symbols.push({ id: 'buiten', t: 'brandblusser', x: 50, y: 50 }); s.put(x); }; t.oncomplete = () => { r.result.close(); res(); }; }; }));
