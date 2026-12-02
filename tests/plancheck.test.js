@@ -62,7 +62,7 @@ async function open(ctx, basis, id, fouten){
     const knop = () => e.evaluate(() => { const b = document.getElementById('pcKnop'); return b && !b.hidden ? b.textContent.replace(/\s+/g, ' ').trim() : null; });
     let k = await knop(); ok(/^Plancheck \d+$/.test(k), 'knop "Plancheck" met het aantal punten in het afdrukscherm', k);
     const tekst = await e.evaluate(() => PLANCHECK.punten().map(x => x.ernst + ': ' + x.tekst));
-    for (const [re, naam] of [[/^fout: Hal: geen nooduitgang/, 'nooduitgang ontbreekt (fout)'], [/^fout: Hal: geen vluchtroute/, 'vluchtroute ontbreekt (fout)'], [/geen brandblusser/, 'blusmiddel'], [/geen handmelder/, 'handmelder'], [/verzamelplaats/, 'verzamelplaats'], [/revisiedatum/, 'revisiedatum']])
+    for (const [re, naam] of [[/^fout: Hal: geen nooduitgang/, 'nooduitgang ontbreekt (fout)'], [/^fout: Hal: geen vluchtroute/, 'vluchtroute ontbreekt (fout)'], [/geen blusmiddel \(brandblusser, CO2-blusser, slanghaspel of blusdeken\)/, 'blusmiddel (alle soorten)'], [/geen handmelder/, 'handmelder'], [/verzamelplaats/, 'verzamelplaats'], [/revisiedatum/, 'revisiedatum']])
       ok(tekst.some(t => re.test(t)), 'plancheck meldt: ' + naam, tekst);
     await e.click('#pvGo'); await e.waitForTimeout(150);
     ok(await e.evaluate(() => document.getElementById('dlgPast').open), 'een concept: eerst de conceptvraag');
@@ -82,6 +82,42 @@ async function open(ctx, basis, id, fouten){
     await e.evaluate(() => { P().routes.push({ id: 'r8', pts: [[300, 300], [350, 300]] }); markDirty(); }); await e.evaluate(() => openPrint('part')); await e.waitForTimeout(150);
     pnt = await e.evaluate(() => PLANCHECK.punten());
     ok(pnt.some(x => /komt niet uit bij een \(nood\)uitgang/.test(x.tekst) && x.ids.includes('r8')), 'een route die nergens bij een uitgang uitkomt', pnt.map(x => x.tekst));
+    // een route die bij de uitgang BEGINT, loopt de verkeerde kant op: fout, met "Richting omdraaien"
+    await e.evaluate(() => { P().routes.push({ id: 'r7', pts: [[1480, 520], [900, 700]] }); markDirty(); }); await e.evaluate(() => openPrint('part')); await e.waitForTimeout(150);
+    pnt = await e.evaluate(() => PLANCHECK.punten());
+    const om = pnt.find(x => x.omdraaien);
+    ok(om && om.ernst === 'fout' && /verkeerde kant op/.test(om.tekst) && om.ids.join() === 'r7' && !pnt.some(x => /komt niet uit/.test(x.tekst) && x.ids.includes('r7')), 'route die bij de uitgang begint: "loopt de verkeerde kant op" (fout)', pnt.map(x => x.tekst));
+    await e.evaluate(() => { PLANCHECK.venster(false); }); await e.waitForTimeout(100);
+    await e.click('#dlgPlancheck [data-pco]'); await e.waitForTimeout(150);
+    let r7 = await e.evaluate(() => ({ pts: P().routes.find(r => r.id === 'r7').pts, open: document.getElementById('dlgPlancheck').open, om: PLANCHECK.punten().some(x => x.omdraaien) }));
+    ok(r7.pts[0][0] === 900 && r7.pts.at(-1)[0] === 1480 && r7.open && !r7.om, '"Richting omdraaien": route omgedraaid, lijst bijgewerkt', r7);
+    await e.evaluate(() => document.getElementById('dlgPlancheck').close());
+    await e.evaluate(() => { document.activeElement.blur(); closePrint(); }); await e.keyboard.press('Control+z'); await e.waitForTimeout(150);
+    ok(await e.evaluate(() => P().routes.find(r => r.id === 'r7').pts[0][0] === 1480), 'omdraaien is één stap in Ongedaan maken');
+    await e.evaluate(() => { P().routes = P().routes.filter(r => r.id !== 'r7'); markDirty(); });
+    // CO2-blusser en blusdeken tellen als blusmiddel
+    await e.evaluate(() => { P().symbols.push({ id: 'c1', t: 'co2', x: 600, y: 300 }); markDirty(); }); await e.evaluate(() => openPrint('part')); await e.waitForTimeout(100);
+    ok(!(await e.evaluate(() => PLANCHECK.punten().some(x => /blusmiddel/.test(x.tekst)))), 'een CO2-blusser telt als blusmiddel');
+    await e.evaluate(() => { P().symbols = P().symbols.filter(s => s.id !== 'c1'); P().symbols.push({ id: 'c2', t: 'blusdeken', x: 600, y: 300 }); renderPrint(); });
+    ok(!(await e.evaluate(() => PLANCHECK.punten().some(x => /blusmiddel/.test(x.tekst)))), 'een blusdeken telt als blusmiddel');
+    // een gebouwdeel zonder ophanglocatie: fout (geen stil ✓), en "Laat zien" wisselt van tabblad, met waarschuwing
+    await e.evaluate(() => { const d = nieuwDeel({ id: 'dz', name: 'Kelder', w: 1600, h: 1000, ulAlpha: false }); DATA.parts.push(d); renderTabs(); markDirty(); });
+    await e.evaluate(() => openPrint('all')); await e.waitForTimeout(150);
+    pnt = await e.evaluate(() => PLANCHECK.punten());
+    const zl = pnt.findIndex(x => /^Kelder: geen ophanglocatie/.test(x.tekst));
+    ok(zl >= 0 && pnt[zl].ernst === 'fout', 'gebouwdeel zonder "U bevindt zich hier": fout', pnt.map(x => x.ernst + ': ' + x.tekst));
+    await e.evaluate(() => { PLANCHECK.venster(false); }); await e.waitForTimeout(100);
+    await e.click(`#dlgPlancheck li:has-text("Kelder: geen ophanglocatie") [data-pc]`); await e.waitForTimeout(250);
+    const wis = await e.evaluate(() => ({ cur, naam: P().name, tab: (document.querySelector('#tabs .tab.on') || {}).textContent, hint: document.getElementById('hint').innerText }));
+    ok(wis.naam === 'Kelder' && /Kelder/.test(wis.tab) && /⚠/.test(wis.hint) && !/✓/.test(wis.hint), '"Laat zien" naar een ander gebouwdeel: tabblad mee, waarschuwing (⚠)', wis);
+    await e.evaluate(() => { cur = 0; DATA.parts = DATA.parts.filter(p => p.id !== 'dz'); renderTabs(); render(); markDirty(); });
+    // "Laat zien" zoomt niet verder dan 200%, zodat de omgeving in beeld blijft
+    await e.evaluate(() => openPrint('part')); await e.waitForTimeout(150);
+    await e.evaluate(() => { PLANCHECK.venster(false); }); await e.waitForTimeout(100);
+    await e.click(`#dlgPlancheck li:has-text("vluchtroute komt") [data-pc]`); await e.waitForTimeout(250);
+    const z = await e.evaluate(() => ({ z: NAV.zoomNu(), sel: sel.slice() }));
+    ok(z.z <= 2.01 && z.sel.includes('r8'), '"Laat zien": selectie in beeld, hooguit 200%', z);
+    await e.evaluate(() => openPrint('part')); await e.waitForTimeout(150);
     // leesbaarheid: kleine symbolen op A4
     await e.evaluate(() => { DATA.settings.iconSize = 30; }); await e.click('#pvPaper [data-p="A4"]'); await e.waitForTimeout(150);
     pnt = await e.evaluate(() => PLANCHECK.punten());
@@ -94,6 +130,12 @@ async function open(ctx, basis, id, fouten){
     e = await open(ctx, srv.basis, 'compleet', pfout);
     k = await knop(); pnt = await e.evaluate(() => PLANCHECK.punten());
     ok(k === 'Plancheck ✓' && pnt.length === 0, 'compleet plan: Plancheck ✓, geen punten', { k, pnt: pnt.map(x => x.tekst) });
+    // tekst die niet past: geen ✓
+    const ovl = await e.evaluate(async () => { const S = DATA.settings, oud = S.texts && S.texts.brand; S.texts = S.texts || {}; S.texts.brand = Array(80).fill('Een hele lange regel tekst die echt niet meer in het vak past.').join('\n'); renderPrint();
+      await new Promise(r => setTimeout(r, 150));
+      const r = { k: document.getElementById('pcKnop').textContent.trim(), p: PLANCHECK.punten().filter(x => /Niet alle tekst past/.test(x.tekst)).map(x => x.ernst) }; S.texts.brand = oud; renderPrint(); await new Promise(r => setTimeout(r, 150)); return r; });
+    ok(ovl.p[0] === 'fout' && ovl.k !== 'Plancheck ✓', 'tekst die niet past: fout in de plancheck, geen ✓', ovl);
+    ok(await e.evaluate(() => document.getElementById('pcKnop').textContent.trim()) === 'Plancheck ✓', 'tekst weer passend: weer ✓');
     await e.click('#pvGo'); await e.waitForTimeout(150);
     ok(await e.evaluate(() => window._geprint === 1 && !(document.getElementById('dlgPlancheck') || {}).open), 'compleet en vastgesteld: Afdrukken drukt meteen af');
     if (shots) await e.screenshot({ path: path.join(shots, 'plancheck-compleet-1440x900.png') });

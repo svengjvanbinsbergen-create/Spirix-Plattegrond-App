@@ -865,7 +865,7 @@ const BLAD = (() => {
     const oud = DATA.settings && DATA.settings.blad; const uit = r0.apply(this, arguments);
     if (oud){ const nu = DATA.settings.blad = DATA.settings.blad || {}; for (const k of Object.keys(oud)) if (!(k in nu)) nu[k] = oud[k]; }
     return uit; }; }
-  B.sjabloon = sjabloon; B.bladHTML = bladHTML;
+  B.sjabloon = sjabloon; B.bladHTML = bladHTML; B.overloop = overloop;   // plancheck.js: tekst die niet past
   // Ctrl+Z op de tekentafel raakte de indeling van het blad: laat dat zien in plaats van het stil terug te draaien op de achtergrond
   B.toonIndeling = (tekst) => { if ($('#printView').hidden) openPrint('part'); if (!B.bewerken) aanUit(true); melding(tekst, 7000); };
   B.zoom = {zet: zetZoom, actie: zoomActie, get schaal(){ return sc; }, get vast(){ return zoom; }};

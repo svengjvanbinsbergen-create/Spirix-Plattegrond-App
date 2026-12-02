@@ -429,3 +429,4 @@ a.btn{text-decoration:none;color:inherit}
 .pc-lijst li.fout .pc-ic{background:#C62828}
 .pc-ok{margin:0;padding:12px 14px;border-radius:12px;background:#E2F0E8;color:#0E5A3C;font-weight:700;line-height:1.45}
 @media (max-width:600px){.pc-lijst li{grid-template-columns:24px minmax(0,1fr)}.pc-lijst li .btn{grid-column:2;justify-self:start}}
+.pc-kn{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
