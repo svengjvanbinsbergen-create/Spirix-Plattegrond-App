@@ -131,7 +131,9 @@ const BLAD = (() => {
     const S = DATA.settings;
     return String(t || '').replace(/\{(\w+)\}/g, (m, k) => ({
       deel: p.name || '', locatie: o ? o.name || '' : (cal ? '' : ''), adres: S.address || '', bedrijf: S.bedrijf || '', revisie: p.rev || '',
-      vastgesteld: S.vastgesteld ? ` · Vastgesteld: ${S.vastgesteld}` : '', datum: new Date().toLocaleDateString('nl-NL')
+      // status van het plan (zelfde bron als het startscherm en de tekentafel): " · Vastgesteld op 1 december 2026 door … · versie 3" of " · Concept, versie 4"
+      vastgesteld: Revisie.voet(S), status: Revisie.van(S).status === 'vastgesteld' ? 'Vastgesteld' : 'Concept', versie: String(Revisie.van(S).versie || ''),
+      vastgesteldop: Revisie.van(S).status === 'vastgesteld' ? Revisie.dag(Revisie.van(S).datum) : '', door: S.vastgesteld || '', datum: new Date().toLocaleDateString('nl-NL')
     }[k] ?? m));
   }
   function tekstVan(b){
@@ -155,7 +157,7 @@ const BLAD = (() => {
         const kop = b.kopTonen !== false && b.kop ? `<h4 style="background:${esc(kleurVan(T, b.kopKleur || 'hoofd'))};color:${esc(b.kopTekstKleur || '#fff')};font-size:${b.kopGrootte || 6.6}mm">${esc(b.kop).replace(/\n/g, '<br>')}</h4>` : '';
         return `${kop}<div class="t" style="font-size:${b.grootte || 4}mm;columns:${Math.max(1, b.kolommen || 1)}">${textHTML(tekstVan(b))}</div>`; }
       case 'regel': {
-        let t = vul(b.tekst, p, o, cal); if (b.hoofdletters) t = t.toUpperCase();
+        let t = vul(b.tekst, p, o, cal); if (/^\s*Revisie\s*$/i.test(t)) t = ''; if (b.hoofdletters) t = t.toUpperCase();   // geen revisiedatum: geen los woord "Revisie"
         return `<div class="bk-regel" style="font-size:${b.grootte || 6}mm;font-weight:${b.vet ? 700 : 400};text-align:${{links: 'left', rechts: 'right'}[b.uitlijning] || 'center'};justify-content:${{links: 'flex-start', rechts: 'flex-end'}[b.uitlijning] || 'center'};color:${esc(b.kleur || '#111')}">${esc(t)}</div>`; }
       case 'logo': return b.beeld ? `<img src="${esc(b.beeld)}" alt="">` : (BLAD.bewerken ? '<div class="bk-leeg">Logo of afbeelding<br><small>kies rechts een bestand</small></div>' : '');
       case 'tabel': {
@@ -346,10 +348,10 @@ const BLAD = (() => {
   const B = {bewerken: false};
   // korte melding in het afdrukscherm (de meldregel van de tekentafel ligt eronder en is dan niet te zien)
   let meldT = null;
-  function melding(tekst){
+  function melding(tekst, ms){
     let el = document.getElementById('bwMelding');
     if (!el){ el = document.createElement('div'); el.id = 'bwMelding'; el.className = 'bw-melding'; el.setAttribute('role', 'status'); $('#printView').appendChild(el); }
-    el.textContent = tekst; el.hidden = false; clearTimeout(meldT); meldT = setTimeout(() => { el.hidden = true; }, 2600);
+    el.textContent = tekst; el.hidden = false; clearTimeout(meldT); meldT = setTimeout(() => { el.hidden = true; }, ms || 2600);
   }
   /* Indelingsstappen staan in dezelfde geschiedenis als de tekentafel (zodat alles in één volgorde blijft), maar zijn gemerkt.
      Ctrl+Z in de indeling maakt alleen gemerkte stappen ongedaan; daaronder ligt tekenwerk, en dat blijft dan staan. */
@@ -445,7 +447,7 @@ const BLAD = (() => {
   function naBlokWijziging(b, T, gidsen){
     const el = document.querySelector(`#pvPages .bb[data-b="${b.id}"]`);
     if (el){ el.style.left = b.x + 'mm'; el.style.top = b.y + 'mm'; el.style.width = b.w + 'mm'; el.style.height = b.h + 'mm'; }
-    const info = $('#bwPos'); if (info) info.textContent = `${mm(b.x)} , ${mm(b.y)} mm · ${mm(b.w)} × ${mm(b.h)} mm`;
+    for (const [k, v] of [['bwX', b.x], ['bwY', b.y], ['bwW', b.w], ['bwH', b.h]]){ const f = document.getElementById(k); if (f && document.activeElement !== f) f.value = rond(v); }
     toonGidsen(b, T, gidsen);
   }
   // roze hulplijnen en maatlabels, in schermpixels over het blad (scherp op elke zoom)
@@ -506,7 +508,8 @@ const BLAD = (() => {
       <p class="muted">Groen is de kleur voor vluchten (NEN-ISO 7010), rood voor brand. Kies je een andere kleur, houd het dan goed leesbaar.</p>
       <label class="bw-f"><span>Blok toevoegen</span><select id="bwNieuw"><option value="">Kies…</option>${Object.entries(NAMEN).filter(([k]) => k !== 'tabel' || cal).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div>`;
     if (b){
-      h += `<div class="bw-sec"><h3>${esc(NAMEN[b.type] || b.type)}</h3><p class="muted" id="bwPos">${mm(b.x)} , ${mm(b.y)} mm · ${mm(b.w)} × ${mm(b.h)} mm</p><p class="muted">Pijltjestoetsen: 1 mm verschuiven, met Shift 10 mm.</p>`;
+      h += `<div class="bw-sec"><h3>${esc(NAMEN[b.type] || b.type)}</h3><div class="bw-maat" id="bwPos" role="group" aria-label="Plek en maat in mm">${[['bwX', 'X', b.x, 'Afstand tot de linkerrand van het blad (mm)'], ['bwY', 'Y', b.y, 'Afstand tot de bovenrand van het blad (mm)'], ['bwW', 'B', b.w, 'Breedte (mm)'], ['bwH', 'H', b.h, 'Hoogte (mm)']].map(([id, l, v, t]) => `<label class="bw-f" title="${t}"><span>${l}</span><input type="number" id="${id}" step="0.5" min="0" value="${rond(v)}" aria-label="${t}"></label>`).join('')}</div>
+        <p class="muted">In mm vanaf linksboven op het blad. Pijltjestoetsen: 1 mm verschuiven, met Shift 10 mm. Esc: blok loslaten.</p>`;
       // bovenaan, zodat je het meteen ziet
       if (MEETBAAR[b.type]){
         const pn = pastNietOveral(b, cal), info = pasInfo && pasInfo.id === b.id ? pasInfo : null;
@@ -515,7 +518,7 @@ const BLAD = (() => {
           ${info ? `<p class="${info.fout ? 'bw-waarsch' : 'muted'}" id="bwPasInfo" role="status">${esc(info.tekst)}</p>` : ''}</div>`;
       }
       if (b.type === 'regel') h += `<label class="bw-f"><span>Tekst</span><input id="bwTekst" value="${esc(b.tekst || '')}"></label>
-        <p class="muted">Vult zichzelf in: {deel} {locatie} {adres} {bedrijf} {revisie} {vastgesteld} {datum}</p>
+        <p class="muted">Vult zichzelf in: {deel} {locatie} {adres} {bedrijf} {revisie} {datum} (vandaag). Status van het plan: {vastgesteld} (alles in één: " · Vastgesteld op … door … · versie 3", of " · Concept"), of los {status} {versie} {vastgesteldop} {door}</p>
         <div class="bw-rij"><label class="bw-f"><span>Grootte (mm)</span><input type="number" id="bwGrootte" min="1.5" max="40" step="0.1" value="${b.grootte || 6}"></label>
         <label class="bw-f"><span>Uitlijning</span><select id="bwUit">${['links', 'midden', 'rechts'].map(u => `<option ${u === (b.uitlijning || 'midden') ? 'selected' : ''}>${u}</option>`).join('')}</select></label></div>
         <label class="check"><input type="checkbox" id="bwVet" ${b.vet ? 'checked' : ''}> Vet</label>
@@ -541,7 +544,10 @@ const BLAD = (() => {
         <div class="bw-rij"><button class="btn" id="bwVoor">Naar voren</button><button class="btn" id="bwAchterNaar">Naar achteren</button></div>
         <div class="bw-rij"><button class="btn" id="bwDup">Dupliceren</button><button class="btn danger" id="bwWeg">Verwijderen</button></div></div>`;
     } else h += `<div class="bw-sec"><p class="muted" style="margin:0">Klik een blok op het blad om het aan te passen. Sleep om te verplaatsen, sleep een hoek of zijkant voor de maat. Blokken kleven aan de randen van het blad, de marge (8 mm), het midden en andere blokken; roze lijnen en maten in mm laten zien waaraan (Alt = niet kleven, Shift = op 0,1 mm). Pijltjestoetsen schuiven 1 mm, met Shift 10 mm. Een blok blijft altijd op het blad.</p></div>`;
+    // het veld waarin je net iets veranderde (Enter) houdt de focus, ook al is het paneel opnieuw opgebouwd
+    const a = document.activeElement, fid = a && a.id && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) ? a.id : null;
     el.innerHTML = h; bindPaneel(T, b);
+    if (fid){ const f = document.getElementById(fid); if (f){ f.focus({preventScroll: true}); if (f.select && f.type === 'number') f.select(); } }
   }
   function bindPaneel(T, b){
     const on = (id, ev, fn) => { const x = document.getElementById(id); if (x) x[ev] = fn; };
@@ -564,6 +570,11 @@ const BLAD = (() => {
       T.blokken.push(n); sel = n.id; }); });
     if (!b) return;
     const num = (v, d) => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : d; };
+    const [BW, BH] = maat(T), klem = (v, lo, hi) => rond(Math.max(lo, Math.min(hi, v)));
+    on('bwX', 'onchange', e => wijzig(() => { b.x = klem(num(e.target.value, b.x), 0, Math.max(0, BW - b.w)); }));
+    on('bwY', 'onchange', e => wijzig(() => { b.y = klem(num(e.target.value, b.y), 0, Math.max(0, BH - b.h)); }));
+    on('bwW', 'onchange', e => wijzig(() => { b.w = klem(num(e.target.value, b.w), MINB, BW - b.x); }));
+    on('bwH', 'onchange', e => wijzig(() => { b.h = klem(num(e.target.value, b.h), MINH, BH - b.y); }));
     on('bwPas', 'onclick', () => { let r = null; wijzig(() => { r = automatischPassend(T, b, isCal()); pasInfo = r; }); melding(r.tekst); });
     on('bwTekst', 'onchange', e => wijzig(() => { b.tekst = e.target.value; }));
     on('bwGrootte', 'onchange', e => wijzig(() => { b.grootte = num(e.target.value, b.grootte); }));
@@ -745,11 +756,20 @@ const BLAD = (() => {
       const st = ev.shiftKey ? 10 : 1, d = {ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st]}[ev.key];
       if (d){ ev.preventDefault(); ev.stopImmediatePropagation(); pushUndo(); b.x += d[0]; b.y += d[1]; markDirty(); teken(); }
       else if (ev.key === 'Delete' || ev.key === 'Backspace'){ ev.preventDefault(); ev.stopImmediatePropagation(); pushUndo(); const T = sjabloon(isCal()); T.blokken.splice(T.blokken.indexOf(b), 1); sel = null; markDirty(); teken(); }
-      else if (ev.key === 'Escape'){ sel = null; teken(); }
+      else if (ev.key === 'Escape'){ ev.preventDefault(); ev.stopImmediatePropagation(); sel = null; teken(); }   // eerst het blok loslaten; nog een Esc sluit het afdrukscherm
     }, true);
     void top;
   })();
+  /* Het blad (DATA.settings.blad.ontr / .cal) wordt pas gemaakt als je het afdrukscherm voor het eerst opent; dat is geen stap in
+     Ongedaan maken. Oudere stappen kennen het blad dus niet. Ongedaan maken van zo'n oude tekenstap mag het blad (en je indeling)
+     niet weghalen: wat de oude stap niet kent, blijft staan. */
+  if (typeof restore === 'function'){ const r0 = restore; restore = function(str){   // eslint-disable-line no-global-assign
+    const oud = DATA.settings && DATA.settings.blad; const uit = r0.apply(this, arguments);
+    if (oud){ const nu = DATA.settings.blad = DATA.settings.blad || {}; for (const k of Object.keys(oud)) if (!(k in nu)) nu[k] = oud[k]; }
+    return uit; }; }
   B.sjabloon = sjabloon; B.bladHTML = bladHTML;
+  // Ctrl+Z op de tekentafel raakte de indeling van het blad: laat dat zien in plaats van het stil terug te draaien op de achtergrond
+  B.toonIndeling = (tekst) => { if ($('#printView').hidden) openPrint('part'); if (!B.bewerken) aanUit(true); melding(tekst, 7000); };
   B.zoom = {zet: zetZoom, actie: zoomActie, get schaal(){ return sc; }, get vast(){ return zoom; }};
   // welke blokken passen niet (namen), voor alle bladen van de ontruimings- of brandweerversie; ook handig om te testen
   B.pastNiet = cal => overloop(alleBladen(!!cal), !!cal).map(f => f.naam);

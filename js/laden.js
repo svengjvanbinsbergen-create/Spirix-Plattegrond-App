@@ -8,12 +8,17 @@
    Een BroadcastChannel meldt de andere tabbladen meteen dat er bewaard of verwijderd is. */
 const Bewaren = (() => {
   const q = new URLSearchParams(location.search), id = q.get('p');
+  // de status van het plan zoals die in de opslag stond toen dit tabblad laadde of bewaarde: zo zie je bij een conflict of een
+  // ander tabblad (het startscherm) de status veranderde
+  const statusVan = s => JSON.stringify({r: (s && s.revisie) || null, v: (s && s.vastgesteld) || ''});
+  let basisStatus = '';
   let rec = null, timer = null, bezig = false, nogEens = false, basis = '', herladen = false, kanaal = null, weg = false, wijzigingen = 0;
   function schrijf(){
     rec.data = JSON.parse(JSON.stringify(DATA));   // eslint-disable-line no-undef
-    if (rec.data.settings && rec.data.settings.bedrijf) rec.naam = rec.data.settings.bedrijf;
+    // de projectnaam is van het startscherm (los van de bedrijfsnaam op de plattegronden); bewaarAls neemt hem over uit de opslag
     return Opslag.bewaarAls(rec, basis).then(r => {
-      if (r.ok){ basis = Opslag.stempel(rec); try { if (kanaal) kanaal.postMessage({id, stempel: basis}); } catch(e){} }
+      if (r.ok){ basis = Opslag.stempel(rec); try { if (kanaal) kanaal.postMessage({id, stempel: basis}); } catch(e){}
+        basisStatus = statusVan(rec.data.settings); }
       return r;
     });
   }
@@ -26,6 +31,17 @@ const Bewaren = (() => {
       const home = !document.getElementById('home') || !document.getElementById('home').hidden, p = DATA.parts[cur];   // eslint-disable-line no-undef
       sessionStorage.setItem(STAND, JSON.stringify({t: Date.now(), home, mode: MODE, deel: p && p.id, view: p && view[p.id], vr: p && vrot[p.id] || 0, sel: sel.slice(0, 500), tool}));   // eslint-disable-line no-undef
     } catch(e){}
+  }
+  // "Mijn versie bewaren": mijn tekening, maar de status die elders (startscherm) is gezet blijft, tenzij ik hem hier daarna
+  // zelf nog veranderde. Naam en prullenbak neemt Opslag.bewaarAls altijd uit de opslag.
+  function neemStatusOver(ander){
+    const zij = ander && ander.data && ander.data.settings || {}, mijn = DATA.settings;   // eslint-disable-line no-undef
+    if (statusVan(zij) === basisStatus) return;   // elders niet veranderd
+    const t = v => (v && v.t) || '', mijnVeranderd = statusVan(mijn) !== basisStatus;
+    if (!mijnVeranderd || t(zij.revisie) > t(mijn.revisie)){
+      mijn.revisie = zij.revisie; mijn.vastgesteld = zij.vastgesteld || '';
+      try { if (typeof STATUS !== 'undefined'){ STATUS.meet(); STATUS.toon(); } } catch(e){}   // eslint-disable-line no-undef
+    }
   }
   function herlaad(){ herladen = true; onthoudStand(); location.reload(); }
   // eigen dialoog (de tekentafel gebruikt #dlgAsk voor haar eigen vragen); antwoord = sleutel van de knop, of null bij Esc
@@ -62,8 +78,8 @@ const Bewaren = (() => {
     if (weg) return; weg = true;
     B.fout = new Error('Dit project is verwijderd in een ander tabblad'); B.fout.weg = true;
     try { updateSaveState(); } catch(e){}   // eslint-disable-line no-undef
-    const k = await vraag('Dit project is verwijderd, in een ander tabblad of venster. Wat je hier verandert, wordt niet meer bewaard. '
-      + 'Wil je dit werk houden? Download dan een reservekopie; die open je op het startscherm weer met "Bestand openen".',
+    const k = await vraag('Dit project is verwijderd (naar de prullenbak), in een ander tabblad of venster. Wat je hier verandert, wordt niet meer bewaard. '
+      + 'Terugzetten kan op het startscherm onder "Prullenbak"; dan werk je hier gewoon verder. Wil je dit werk nu al veilig hebben? Download dan een reservekopie.',
       [['sluiten', 'Sluiten'], ['kopie', 'Reservekopie downloaden', true]]);
     if (k === 'kopie') download(metHuidigeData());
   }
@@ -74,7 +90,7 @@ const Bewaren = (() => {
     get verwijderd(){ return weg; },
     // eenmalig: de plek van vóór het herladen (hooguit een minuut oud), of null
     stand(){ try { const s = JSON.parse(sessionStorage.getItem(STAND) || 'null'); sessionStorage.removeItem(STAND); return s && Date.now() - s.t < 60000 ? s : null; } catch(e){ return null; } },
-    _koppel(r){ rec = r; basis = Opslag.stempel(r);
+    _koppel(r){ rec = r; basis = Opslag.stempel(r); basisStatus = statusVan(r.data && r.data.settings);
       try { kanaal = new BroadcastChannel('spirix-plattegrond');
         kanaal.onmessage = ev => { const m = ev.data || {}; if (m.id !== id || herladen) return;
           if (m.weg) return verwijderd();
@@ -103,7 +119,7 @@ const Bewaren = (() => {
           if (r.conflict){
             const keus = await vraagConflict(r.ander);
             if (keus === 'laden'){ herlaad(); bezig = false; return false; }
-            if (keus === 'mijn'){ basis = Opslag.stempel(r.ander); r = await schrijf(); if (r.weg){ bezig = false; verwijderd(); return false; } }
+            if (keus === 'mijn'){ basis = Opslag.stempel(r.ander); neemStatusOver(r.ander); r = await schrijf(); if (r.weg){ bezig = false; verwijderd(); return false; } }
           }
           if (r.ok){ B.fout = null; if (wijzigingen === n0) dirty = false; }   // eslint-disable-line no-undef
           else { ok = false; B.fout = new Error('Dit project is in een ander tabblad gewijzigd'); B.fout.conflict = true; }
@@ -129,6 +145,7 @@ const Bewaren = (() => {
   let rec;
   try { rec = await Opslag.lees(Bewaren.id); } catch(e){ rec = null; }
   if (!rec) return naarStart();
+  if (rec.prullenbak){ location.replace('./?prullenbak=' + encodeURIComponent(rec.id)); return; }   // staat in de prullenbak: daar terugzetten
   const d = rec.data = rec.data || {};
   d.parts = d.parts || []; d.settings = d.settings || {};
   if (!d.settings.bedrijf) d.settings.bedrijf = rec.naam || '';
@@ -139,6 +156,7 @@ const Bewaren = (() => {
     await laad('js/editor.js');
     await laad('js/blad.js');
     await laad('js/navigatie.js');
+    await laad('js/status.js');
   } catch(e){ document.getElementById('laden').textContent = 'De tekentafel kon niet worden geladen. Herlaad de pagina.'; console.error(e); return; }
   Bewaren._koppel(rec);
   document.getElementById('laden').remove();

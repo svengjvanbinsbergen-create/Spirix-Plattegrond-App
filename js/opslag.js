@@ -1,6 +1,9 @@
 "use strict";
 /* Spirix Plattegrond · opslag in de browser (IndexedDB)
-   Eén record per project: {id, naam, adres, gemaakt, gewijzigd, data}. data = de plattegronden (gebouwdelen, teksten, indeling).
+   Eén record per project: {id, naam, adres, gemaakt, gewijzigd, stempel, schema, prullenbak?, data}.
+   data = de plattegronden (gebouwdelen, teksten, indeling, en in data.settings.revisie de status van het plan).
+   Metagegevens die het startscherm beheert: naam (de projectnaam, los van de bedrijfsnaam op de plattegronden) en
+   prullenbak (tijdstip van verwijderen; na 30 dagen definitief weg). De status hoort bij het plan zelf (data.settings.revisie).
    Later komt hier een koppeling met Supabase (per bedrijf); de rest van de app praat alleen met deze functies. */
 const Opslag = (() => {
   const DBNAAM = 'spirix-plattegrond', VERSIE = 1, STORE = 'projecten';
@@ -25,22 +28,34 @@ const Opslag = (() => {
   }
   const nieuwId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const stempel = r => r ? r.stempel || r.gewijzigd || '' : '';   // versie van een record (oudere records hebben alleen gewijzigd)
+  // schema 2: projectnaam los van de bedrijfsnaam. Oudere projecten krijgen eenmalig de huidige bedrijfsnaam als projectnaam
+  // (bij lezen; het wordt bewaard bij de volgende keer bewaren). Zo verandert er voor de gebruiker niets.
+  function migreer(r){
+    if (!r || r.schema >= 2) return r;
+    const b = r.data && r.data.settings && String(r.data.settings.bedrijf || '').trim();
+    if (b) r.naam = b;
+    r.schema = 2; return r;
+  }
+
   return {
     nieuwId,
-    alle: () => tx('readonly', s => s.getAll()).then(l => (l||[]).sort((a,b) => (b.gewijzigd||'').localeCompare(a.gewijzigd||''))),
-    lees: id => tx('readonly', s => s.get(id)),
+    migreer,
+    alle: () => tx('readonly', s => s.getAll()).then(l => (l||[]).map(migreer).sort((a,b) => (b.gewijzigd||'').localeCompare(a.gewijzigd||''))),
+    lees: id => tx('readonly', s => s.get(id)).then(migreer),
     bewaar: rec => { rec.gewijzigd = new Date().toISOString(); rec.stempel = nieuwId(); return tx('readwrite', s => s.put(rec)).then(() => rec); },
     // alleen bewaren als het opgeslagen record nog de versie is die deze pagina kent (verwacht = stempel(...) van die versie).
     // Lezen en schrijven in één transactie, zodat een ander tabblad er niet tussen kan komen.
-    // Geeft {ok:true}, {ok:false, conflict:true, ander:<het nieuwere record>} of {ok:false, weg:true} (verwijderd).
+    // Geeft {ok:true}, {ok:false, conflict:true, ander:<het nieuwere record>} of {ok:false, weg:true} (verwijderd of in de prullenbak).
+    // Metagegevens van het startscherm komen altijd uit het opgeslagen record (de tekentafel verandert ze niet): naam, schema.
     bewaarAls: async (rec, verwacht) => {
       const db = await open();
       return new Promise((res, rej) => {
         const t = db.transaction(STORE, 'readwrite'), s = t.objectStore(STORE), g = s.get(rec.id); let uit = {ok: true};
         g.onsuccess = () => {
           const oud = g.result;
-          if (!oud){ uit = {ok: false, weg: true}; return; }   // intussen verwijderd: niet opnieuw aanmaken
+          if (!oud || oud.prullenbak){ uit = {ok: false, weg: true}; return; }   // intussen verwijderd: niet opnieuw aanmaken
           if (stempel(oud) !== verwacht){ uit = {ok: false, conflict: true, ander: oud}; return; }
+          rec.naam = oud.naam; rec.schema = Math.max(oud.schema || 0, 2); delete rec.prullenbak;
           rec.gewijzigd = new Date().toISOString(); rec.stempel = nieuwId(); s.put(rec);
         };
         t.oncomplete = () => res(uit); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
@@ -86,3 +101,21 @@ function leesPlattegrondBestand(txt){
   if (o && Array.isArray(o.parts)) return {naam: '', data: o};
   throw new Error('Geen plattegronden in dit bestand');
 }
+
+/* Status van een plan: concept of vastgesteld (met datum, versie en "vastgesteld door"). Eén bron: data.settings.revisie
+   {status, versie, datum, t} en data.settings.vastgesteld (door wie). Concept met versie N = versie N in bewerking. */
+const Revisie = {
+  van(s){ const v = s && s.revisie || {}; return v.status === 'vastgesteld' ? Object.assign({versie: 1}, v) : Object.assign({status: 'concept'}, v.versie ? {versie: v.versie} : {}, v.t ? {t: v.t} : {}); },
+  dag(d){ if (!d) return ''; try { return new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', {day: 'numeric', month: 'long', year: 'numeric'}); } catch(e){ return d; } },
+  // korte tekst voor een label: "Vastgesteld · versie 3" of "Concept · versie 4"
+  label(s){ const v = Revisie.van(s); return v.status === 'vastgesteld' ? `Vastgesteld · versie ${v.versie}` : `Concept${v.versie ? ' · versie ' + v.versie : ''}`; },
+  // voor de voettekst op het blad ({vastgesteld})
+  voet(s){ const v = Revisie.van(s), door = String(s && s.vastgesteld || '').trim();
+    if (v.status === 'vastgesteld') return ` · Vastgesteld${v.datum ? ' op ' + Revisie.dag(v.datum) : ''}${door ? ' door ' + door : ''} · versie ${v.versie}`;
+    return ` · Concept${v.versie ? ', versie ' + v.versie : ''}`; },
+  // welk versienummer bij vaststellen voorgesteld wordt
+  volgende(s){ const v = Revisie.van(s); return v.versie || 1; },
+  // na een wijziging aan een vastgesteld plan: weer concept, met het volgende versienummer
+  naWijziging(s){ const v = Revisie.van(s); return {status: 'concept', versie: (v.versie || 1) + 1, t: new Date().toISOString()}; },
+  vandaag(){ const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+};

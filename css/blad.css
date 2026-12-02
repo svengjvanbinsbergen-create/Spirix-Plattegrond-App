@@ -68,3 +68,8 @@
 .bw-waarsch{font-size:12.5px;line-height:1.4;color:var(--danger,#c62828);margin:0 0 8px}
 .bw-pas .bw-waarsch:first-child{margin:0 0 8px}
 @media print{.bb-past-niet{display:none!important}.bb.past-niet{outline:none!important}}
+
+/* plek en maat van het gekozen blok in mm */
+.bw-maat{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 6px}
+.bw-maat .bw-f{margin:0}.bw-maat .bw-f span{font-weight:700}
+.bw-maat input{width:100%;min-width:0;padding:6px 6px}

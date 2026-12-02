@@ -10,173 +10,244 @@
     return new Promise(res => { $('#mJa').onclick = () => { d.close(); res(true); }; $('#mNee').onclick = () => { d.close(); res(false); }; d.oncancel = () => res(false); d.showModal(); });
   }
 
-  /* ---------- projectenlijst: zoeken, sorteren, status, naam wijzigen, dupliceren, verwijderen (met ongedaan maken) ----------
-     Zoals een bestandsbrowser (Figma, Google Drive): elke kaart heeft Openen en een menu "Meer". Alles wat je hier doet kan
-     ongedaan worden gemaakt (knop in de melding of Ctrl+Z). Ongedaan maken zet het project precies terug, maar alleen als het
-     intussen niet in een ander tabblad is gewijzigd. */
-  const KANAAL = 'spirix-plattegrond', SORT = 'opg-start-sorteer';
-  const meld = m => { try { const k = new BroadcastChannel(KANAAL); k.postMessage(m); k.close(); } catch(e){} };
+  /* ---------- projectenlijst: zoeken, sorteren, raster of lijst, status, naam wijzigen, dupliceren, prullenbak ----------
+     Zoals een bestandsbrowser (Figma, Google Drive). Verwijderen zet een project in de prullenbak (blijft bewaard, ook na
+     herladen; na 30 dagen definitief weg). Daar zet je het terug, of verwijder je het definitief (met een vraag vooraf).
+     Naam, status, dupliceren en verwijderen zijn ook direct ongedaan te maken (melding of Ctrl+Z), maar nooit over werk heen
+     dat intussen in een ander tabblad is gedaan. Andere tabbladen (startscherm of tekentafel) melden wat ze bewaren;
+     deze lijst ververst dan vanzelf. */
+  const KANAAL = 'spirix-plattegrond', SORT = 'opg-start-sorteer', WEERGAVE = 'opg-start-weergave', DAGEN = 30;
+  const PAGINA = Math.random().toString(36).slice(2);   // eigen berichten niet als "ander tabblad" behandelen
+  const meld = m => { try { const k = new BroadcastChannel(KANAAL); k.postMessage(Object.assign({van: 'start', bron: PAGINA}, m)); k.close(); } catch(e){} };
   const kopie = r => JSON.parse(JSON.stringify(r));
   const plat = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const naamVan = r => r.naam || 'Zonder naam';
-  const revisie = r => { const v = r && r.data && r.data.settings && r.data.settings.revisie; return v && v.status === 'vastgesteld' ? v : {status: 'concept'}; };
-  const dag = d => { try { return new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', {day: 'numeric', month: 'long', year: 'numeric'}); } catch(e){ return d; } };
-  const vandaag = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const naamVan = r => (r && r.naam) || 'Zonder naam';
+  const inst = r => (r && r.data && r.data.settings) || {};
+  const ICON = {
+    kopie: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    terug: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 14 4 9l5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    meer: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>'
+  };
   function statusHTML(r){
-    const v = revisie(r);
-    if (v.status !== 'vastgesteld') return '<span class="badge b-verbeter">Concept</span>';
-    return `<span class="badge b-goed">Vastgesteld</span> <span class="s">versie ${esc(v.versie || 1)}${v.datum ? ' · ' + esc(dag(v.datum)) : ''}</span>`;
+    const v = Revisie.van(inst(r)), door = String(inst(r).vastgesteld || '').trim();
+    if (v.status !== 'vastgesteld') return `<span class="badge b-verbeter">Concept</span>${v.versie ? ` <span class="s">versie ${esc(v.versie)} in bewerking</span>` : ''}`;
+    return `<span class="badge b-goed">Vastgesteld</span> <span class="s">versie ${esc(v.versie)}${v.datum ? ' · ' + esc(Revisie.dag(v.datum)) : ''}${door ? ' · ' + esc(door) : ''}</span>`;
   }
-  let alle = [];
+  let alle = [], bak = [], inBak = false;
   let sorteer = 'recent'; try { sorteer = localStorage.getItem(SORT) === 'naam' ? 'naam' : 'recent'; } catch(e){}
+  let weergave = 'raster'; try { weergave = localStorage.getItem(WEERGAVE) === 'lijst' ? 'lijst' : 'raster'; } catch(e){}
   $('#sorteer').value = sorteer;
+  const dagenOver = r => Math.max(0, DAGEN - Math.floor((Date.now() - new Date(r.prullenbak).getTime()) / 864e5));
 
   function kaartHTML(r){
     const parts = (r.data && r.data.parts || []).filter(p => !p.calOnly), locs = parts.reduce((n, p) => n + (p.locations || []).length, 0);
-    const href = `bewerken.html?p=${encodeURIComponent(r.id)}`;
+    const href = `bewerken.html?p=${encodeURIComponent(r.id)}`, weg = !!r.prullenbak;
     const voorbeeld = parts[0] && parts[0].underlay ? `<img src="${parts[0].underlay}" alt="" loading="lazy">` : '<div class="geenbeeld">Nog geen plattegrond</div>';
-    const adres = (r.adres || '').trim();
-    return `<article class="proj card" data-id="${esc(r.id)}" tabindex="-1" aria-label="${esc(naamVan(r))}">
-      <a class="pbeeld" href="${href}" tabindex="-1" aria-hidden="true">${voorbeeld}</a>
+    const adres = (r.adres || '').trim(), info = `${parts.length} gebouwde${parts.length === 1 ? 'el' : 'len'} · ${locs} ophanglocatie${locs === 1 ? '' : 's'}`;
+    const titel = weg ? `<span class="pnaam">${esc(naamVan(r))}</span>` : `<a href="${href}" class="pnaam">${esc(naamVan(r))}</a>`;
+    const acties = weg
+      ? `<button class="btn" data-a="herstel" type="button">${ICON.terug}Terugzetten</button><button class="btn gevaar" data-a="definitief" type="button">Definitief verwijderen</button>`
+      : `<a class="btn primary" href="${href}">Openen</a><button class="btn" data-a="status" type="button">Status</button><button class="btn" data-a="kopie" type="button" title="Reservekopie downloaden (.json)">${ICON.kopie}<span class="bt">Reservekopie</span></button>`;
+    return `<article class="proj card${weg ? ' inbak' : ''}" data-id="${esc(r.id)}" tabindex="0" aria-label="${esc(naamVan(r))}${weg ? ' (in de prullenbak)' : ''}">
+      ${weg ? `<div class="pbeeld">${voorbeeld}</div>` : `<a class="pbeeld" href="${href}" tabindex="-1" aria-hidden="true">${voorbeeld}</a>`}
       <div class="pinfo">
-        <div class="ptitel"><h3><a href="${href}" class="pnaam">${esc(naamVan(r))}</a></h3>
-          <button class="meer" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Meer acties voor ${esc(naamVan(r))}" title="Meer acties"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg></button></div>
-        <p class="pstatus">${statusHTML(r)}</p>
-        ${adres ? `<p class="s">${esc(adres)}</p>` : ''}
-        <p class="s">${parts.length} gebouwde${parts.length === 1 ? 'el' : 'len'} · ${locs} ophanglocatie${locs === 1 ? '' : 's'} · gewijzigd ${esc(datum(r.gewijzigd))}</p></div>
-      <div class="pacties"><a class="btn primary" href="${href}">Openen</a><button class="btn" data-a="status" type="button">Status</button></div></article>`;
+        <div class="ptitel"><h3>${titel}</h3>${weg ? '' : `<button class="meer" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Meer acties voor ${esc(naamVan(r))}" title="Meer acties">${ICON.meer}</button>`}</div>
+        <p class="pstatus">${weg ? `<span class="badge b-laat">In de prullenbak</span> <span class="s">nog ${dagenOver(r)} dag${dagenOver(r) === 1 ? '' : 'en'}, daarna definitief weg</span>` : statusHTML(r)}</p>
+        ${adres ? `<p class="s padres">${esc(adres)}</p>` : ''}
+        <p class="s pmeta">${info} · ${weg ? 'verwijderd ' + esc(datum(r.prullenbak)) : 'gewijzigd ' + esc(datum(r.gewijzigd))}</p></div>
+      <div class="pacties">${acties}</div></article>`;
   }
 
+  let bezigNaam = false, nogVerversen = false;
   async function lijst(focusId){
-    alle = await Opslag.alle();
-    $('#lijst').innerHTML = alle.map(kaartHTML).join('');
+    if (bezigNaam){ nogVerversen = true; return; }   // niet midden in het wijzigen van een naam de kaarten vervangen
+    const nu = await Opslag.alle();
+    // na 30 dagen in de prullenbak: definitief weg
+    for (const r of nu.filter(r => r.prullenbak && dagenOver(r) <= 0)){ await Opslag.verwijder(r.id); meld({id: r.id, weg: true, definitief: true}); }
+    alle = nu.filter(r => !r.prullenbak); bak = nu.filter(r => r.prullenbak && dagenOver(r) > 0).sort((a, b) => b.prullenbak.localeCompare(a.prullenbak));
+    if (inBak && !bak.length) inBak = false;
+    const actief = document.activeElement, terugFocus = !focusId && actief && actief.closest && actief.closest('.proj') ? [actief.closest('.proj').dataset.id, actief.classList.contains('proj') ? null : actief.dataset.a || (actief.classList.contains('meer') ? 'meer' : null)] : null;
+    $('#lijst').innerHTML = (inBak ? bak : alle).map(kaartHTML).join('');
     toon();
     if (focusId){ const k = kaart(focusId); if (k){ k.classList.add('nieuw'); k.scrollIntoView({block: 'nearest'}); k.focus({preventScroll: true}); setTimeout(() => k.classList.remove('nieuw'), 1600); } }
+    else if (terugFocus){ const k = kaart(terugFocus[0]); if (k){ const el = terugFocus[1] === 'meer' ? k.querySelector('.meer') : terugFocus[1] ? k.querySelector(`[data-a="${terugFocus[1]}"]`) : null; (el || k).focus({preventScroll: true}); } }
   }
   const kaart = id => [...$('#lijst').children].find(k => k.dataset.id === id);
   // zoeken en sorteren zonder de kaarten opnieuw te maken (de voorbeelden zijn grote afbeeldingen)
   function toon(){
-    const n = alle.length, q = plat($('#zoek').value.trim());
-    $('#lijstKop').hidden = !n; $('#leeg').hidden = !!n; $('#sneltoets').hidden = !n;
-    $('#sleepvak').classList.toggle('compact', n > 0);
-    const volgorde = alle.slice();
+    const lijstNu = inBak ? bak : alle, n = lijstNu.length, q = plat($('#zoek').value.trim());
+    $('#lijstKop').hidden = !alle.length && !bak.length; $('#leeg').hidden = !!alle.length || inBak; $('#sneltoets').hidden = !n || inBak;
+    $('#sleepvak').hidden = inBak; $('#sleepvak').classList.toggle('compact', alle.length > 0);
+    $('#lijst').classList.toggle('alslijst', weergave === 'lijst');
+    document.querySelectorAll('#weergave button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.w === weergave)));
+    $('#kopTekst').textContent = inBak ? 'Prullenbak' : 'Projecten';
+    $('#bBak').hidden = inBak || !bak.length; $('#bBak').textContent = `Prullenbak (${bak.length})`;
+    $('#bakKop').hidden = !inBak; $('#bTerugLijst').hidden = !inBak;
+    const volgorde = lijstNu.slice();
     if (sorteer === 'naam') volgorde.sort((a, b) => naamVan(a).localeCompare(naamVan(b), 'nl', {numeric: true, sensitivity: 'base'}));
     let zicht = 0;
     for (const r of volgorde){
       const k = kaart(r.id); if (!k) continue;
-      const tekst = plat([r.naam, r.adres, ...((r.data && r.data.parts) || []).map(p => p.name)].join(' '));
+      const tekst = plat([r.naam, r.adres, inst(r).bedrijf, ...((r.data && r.data.parts) || []).map(p => p.name)].join(' '));
       const ja = !q || q.split(/\s+/).every(w => tekst.includes(w));
       k.hidden = !ja; if (ja) zicht++;
       $('#lijst').appendChild(k);
     }
     $('#aantal').textContent = q ? `${zicht} van ${n}` : String(n);
     $('#geenTreffers').hidden = !(n && q && !zicht);
-    if (n && q && !zicht) $('#geenTekst').textContent = `Geen projecten gevonden voor "${$('#zoek').value.trim()}". Zoeken gaat op naam, adres en gebouwdeel.`;
+    if (n && q && !zicht) $('#geenTekst').textContent = `Geen projecten gevonden voor "${$('#zoek').value.trim()}"${inBak ? ' in de prullenbak' : ''}. Zoeken gaat op naam, adres, bedrijf en gebouwdeel.`;
   }
   $('#zoek').addEventListener('input', toon);
   $('#zoek').addEventListener('keydown', e => { if (e.key === 'Escape' && $('#zoek').value){ e.preventDefault(); $('#zoek').value = ''; toon(); } });
   $('#bWis').onclick = () => { $('#zoek').value = ''; toon(); $('#zoek').focus(); };
   $('#sorteer').onchange = e => { sorteer = e.target.value; try { localStorage.setItem(SORT, sorteer); } catch(x){} toon(); };
+  document.querySelectorAll('#weergave button').forEach(b => b.onclick = () => { weergave = b.dataset.w; try { localStorage.setItem(WEERGAVE, weergave); } catch(x){} toon(); });
+  const naarBak = aan => { inBak = aan; $('#zoek').value = ''; lijst().then(() => { const k = $('#lijst .proj'); if (aan && k) k.focus(); else if (!aan) $('#bBak').hidden ? $('#zoek').focus() : $('#bBak').focus(); }); };
+  $('#bBak').onclick = () => naarBak(true);
+  $('#bTerugLijst').onclick = () => naarBak(false);
+  $('#bLeegmaken').onclick = async () => {
+    if (!bak.length) return;
+    if (!await vraag(`Alle ${bak.length} project${bak.length === 1 ? '' : 'en'} in de prullenbak definitief verwijderen (${bak.slice(0, 3).map(r => '"' + naamVan(r) + '"').join(', ')}${bak.length > 3 ? ' en meer' : ''})? Dit kan niet ongedaan worden gemaakt.`, 'Definitief verwijderen', 'Annuleren')) return;
+    for (const r of bak){ await Opslag.verwijder(r.id); meld({id: r.id, weg: true, definitief: true}); }
+    toast('De prullenbak is leeg.'); naarBak(false);
+  };
 
   /* ---------- ongedaan maken ---------- */
   const historie = [];   // [{tekst, paren: [[voor|null, na|null], ...]}]
   let toastT = null;
   function toast(tekst, metTerug){
     const el = $('#startToast');
-    el.innerHTML = `<span>${esc(tekst)}</span>` + (metTerug ? '<button type="button" class="tbtn" id="tTerug">Ongedaan maken</button>' : '') + '<button type="button" class="tsluit" aria-label="Melding sluiten" title="Sluiten">✕</button>';
-    el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, metTerug ? 10000 : 5000);
+    el.innerHTML = `<span>${esc(tekst)}</span>` + (metTerug ? `<button type="button" class="tbtn" id="tTerug">${esc(metTerug === true ? 'Ongedaan maken' : metTerug)}</button>` : '') + '<button type="button" class="tsluit" aria-label="Melding sluiten" title="Sluiten">✕</button>';
+    el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, metTerug ? 10000 : 6000);
     el.querySelector('.tsluit').onclick = () => { el.hidden = true; };
-    if (metTerug) $('#tTerug').onclick = () => ongedaan();
+    if (metTerug) $('#tTerug').onclick = () => { el.hidden = true; ongedaan(); };
   }
-  function stap(tekst, paren){ historie.push({tekst, paren}); if (historie.length > 30) historie.shift(); toast(tekst, true); }
+  // hetzelfde project als na de actie? (inhoud via de stempel, plus de metagegevens)
+  const zelfde = (a, b) => !!a && !!b && Opslag.stempel(a) === Opslag.stempel(b) && a.naam === b.naam && (a.prullenbak || '') === (b.prullenbak || '') && JSON.stringify(inst(a).revisie || null) === JSON.stringify(inst(b).revisie || null);
+  function stap(tekst, paren, knop){ historie.push({tekst, paren}); if (historie.length > 30) historie.shift(); toast(tekst, knop || true); }
   async function ongedaan(){
     const h = historie.pop(); if (!h){ toast('Er is niets meer ongedaan te maken.'); return; }
-    // alleen als niemand het project intussen veranderde (ander tabblad, tekentafel)
     for (const [voor, na] of h.paren){
       const nu = await Opslag.lees((na || voor).id);
-      if (na ? !nu || Opslag.stempel(nu) !== Opslag.stempel(na) : !!nu){ toast(`Ongedaan maken kan niet meer: "${naamVan(nu || na)}" is intussen gewijzigd.`); lijst(); return; }
+      if (na ? !zelfde(nu, na) : !!nu){ toast(`Ongedaan maken kan niet meer: "${naamVan(nu || na || voor)}" is intussen ${nu ? 'gewijzigd' : 'verwijderd'}.`); lijst(); return; }
     }
     for (const [voor, na] of h.paren){
-      if (!voor){ await Opslag.verwijder(na.id); meld({id: na.id, weg: true}); }
-      else { await Opslag.terugzetten(kopie(voor)); meld({id: voor.id, stempel: Opslag.stempel(voor), terug: true}); }
+      if (!voor){ await Opslag.verwijder(na.id); meld({id: na.id, weg: true, definitief: true}); }
+      else { await Opslag.terugzetten(kopie(voor)); meld(voor.prullenbak ? {id: voor.id, weg: true} : {id: voor.id, stempel: Opslag.stempel(voor), terug: true}); }
     }
-    const v = h.paren[0][0]; await lijst(v && v.id);
+    const v = h.paren[0][0]; if (v) inBak = !!v.prullenbak && inBak; await lijst(v && !v.prullenbak ? v.id : null);
     toast(`Ongedaan gemaakt: ${h.tekst.charAt(0).toLowerCase() + h.tekst.slice(1)}`);
   }
 
   /* ---------- acties ---------- */
+  // lees het project opnieuw; is het intussen weg (ander tabblad), zeg dat en ververs
+  async function vers(id){
+    const r = await Opslag.lees(id);
+    if (!r || (r.prullenbak && !inBak) || (!r.prullenbak && inBak)){
+      const oud = [...alle, ...bak].find(x => x.id === id);
+      toast(!r ? `"${naamVan(oud)}" is intussen definitief verwijderd, in een ander tabblad.` : r.prullenbak ? `"${naamVan(r)}" is intussen naar de prullenbak verplaatst, in een ander tabblad.` : `"${naamVan(r)}" is intussen teruggezet, in een ander tabblad.`);
+      lijst(); return null;
+    }
+    return r;
+  }
   async function hernoemen(id){
-    const k = kaart(id), r = await Opslag.lees(id); if (!k || !r) return;
+    const k = kaart(id), r = await vers(id); if (!k || !r) return;
     const h3 = k.querySelector('h3'), oud = naamVan(r);
-    h3.innerHTML = `<input class="hernoem" maxlength="80" aria-label="Nieuwe naam voor ${esc(oud)}" value="${esc(r.naam || '')}">`;
-    const inp = h3.querySelector('input'); inp.focus(); inp.select();
+    h3.innerHTML = `<input class="hernoem" maxlength="80" aria-label="Nieuwe projectnaam voor ${esc(oud)}" value="${esc(r.naam || '')}">`;
+    const inp = h3.querySelector('input'); inp.focus(); inp.select(); bezigNaam = true;
     let klaar = false;
     const af = async bewaar => {
-      if (klaar) return; klaar = true;
+      if (klaar) return; klaar = true; bezigNaam = false;
       const nieuw = inp.value.trim().replace(/\s+/g, ' ');
-      if (!bewaar || !nieuw || nieuw === r.naam){ await lijst(); const kk = kaart(id); if (kk) kk.querySelector('.meer').focus(); if (bewaar && !nieuw) toast('Een project heeft een naam nodig; de oude naam blijft.'); return; }
-      const voor = kopie(await Opslag.lees(id) || r), na = kopie(voor);
-      // de naam staat ook op de plattegronden (bedrijf); de tekentafel leidt de projectnaam daar ook van af
-      na.naam = nieuw; na.data.settings = na.data.settings || {}; na.data.settings.bedrijf = nieuw;
-      await Opslag.bewaar(na); meld({id, stempel: Opslag.stempel(na)});
+      const terugNaarKaart = async () => { await lijst(); const kk = kaart(id); if (kk) (kk.querySelector('.meer') || kk).focus(); };
+      if (!bewaar || !nieuw || nieuw === r.naam){ await terugNaarKaart(); if (bewaar && !nieuw) toast('Een project heeft een naam nodig; de oude naam blijft.'); return; }
+      const voor = await vers(id); if (!voor){ nogVerversen = false; return; }
+      // alleen de projectnaam; de bedrijfsnaam op de plattegronden blijft (die wijzig je in de tekentafel, Instellingen).
+      // De stempel blijft gelijk: de inhoud is niet veranderd, een open tekentafel hoeft niet te herladen (en houdt de naam bij bewaren)
+      const na = kopie(voor); na.naam = nieuw; na.schema = 2;
+      await Opslag.terugzetten(na); meld({id, naam: nieuw});
       stap(`Naam gewijzigd in "${nieuw}"`, [[voor, kopie(na)]]);
-      await lijst(); const kk = kaart(id); if (kk) kk.querySelector('.meer').focus();
+      nogVerversen = false; await terugNaarKaart();
     };
     inp.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); af(true); } else if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); af(false); } });
     inp.addEventListener('blur', () => af(true));
   }
   async function dupliceren(id){
-    const r = await Opslag.lees(id); if (!r) return;
-    const n = kopie(r); n.id = Opslag.nieuwId(); n.naam = `${naamVan(r)} (kopie)`; n.gemaakt = new Date().toISOString(); delete n.stempel;
-    n.data.settings = n.data.settings || {}; n.data.settings.bedrijf = n.naam; n.data.settings.revisie = {status: 'concept'};   // een kopie begint als concept
-    await Opslag.bewaar(n);
+    const r = await vers(id); if (!r) return;
+    const n = kopie(r); n.id = Opslag.nieuwId(); n.naam = `${naamVan(r)} (kopie)`; n.gemaakt = new Date().toISOString(); n.schema = 2; delete n.stempel; delete n.prullenbak;
+    // een kopie is een nieuw plan: concept, zonder "vastgesteld door" en zonder revisiedata en controles van het origineel
+    const st = n.data.settings = n.data.settings || {}; st.revisie = {status: 'concept', t: new Date().toISOString()}; st.vastgesteld = '';
+    for (const p of n.data.parts || []){ p.rev = ''; p.checked = null; }
+    await Opslag.bewaar(n); meld({id: n.id, stempel: Opslag.stempel(n)});
     stap(`"${naamVan(r)}" gedupliceerd`, [[null, kopie(n)]]);
-    await lijst(n.id);
+    $('#zoek').value = ''; await lijst(n.id);
   }
   async function verwijderen(id){
-    const r = await Opslag.lees(id); if (!r) return;
+    const r = await vers(id); if (!r) return;
     const volgende = (() => { const ks = [...$('#lijst').children].filter(k => !k.hidden), i = ks.findIndex(k => k.dataset.id === id); const k = ks[i + 1] || ks[i - 1]; return k && k.dataset.id; })();
-    await Opslag.verwijder(id); meld({id, weg: true});   // open tekentafels laten weten dat het project weg is
-    stap(`"${naamVan(r)}" verwijderd`, [[kopie(r), null]]);
-    await lijst(); const k = volgende && kaart(volgende); if (k) k.querySelector('.meer').focus(); else if (!alle.length) $('#bNieuw').focus();
+    const na = kopie(r); na.prullenbak = new Date().toISOString();
+    await Opslag.terugzetten(na); meld({id, weg: true});   // open tekentafels laten weten dat het project weg is
+    stap(`"${naamVan(r)}" staat in de prullenbak`, [[kopie(r), kopie(na)]]);
+    await lijst(); const k = volgende && kaart(volgende); if (k) k.focus(); else if (!alle.length) $('#bNieuw').focus(); else if (!$('#bBak').hidden) $('#bBak').focus();
   }
-  function statusKiezen(id){
-    Opslag.lees(id).then(r => { if (!r) return;
-      const v = revisie(r), d = $('#dlgStatus');
-      $('#stNaam').textContent = naamVan(r);
-      d.querySelector(`input[value="${v.status}"]`).checked = true;
-      $('#stDatum').value = v.datum || vandaag(); $('#stVersie').value = v.status === 'vastgesteld' ? v.versie || 1 : ((r.data.settings && r.data.settings.revisie && r.data.settings.revisie.versie) || 0) + 1;
-      const bij = () => { const vast = d.querySelector('input[value="vastgesteld"]').checked; $('#stVast').classList.toggle('uit', !vast); $('#stDatum').disabled = $('#stVersie').disabled = !vast; };
-      d.querySelectorAll('input[name=stStatus]').forEach(x => x.onchange = bij); bij();
-      $('#fStatus').onsubmit = async ev => {
-        ev.preventDefault();
-        const vast = d.querySelector('input[value="vastgesteld"]').checked, versie = Math.max(1, Math.round(+$('#stVersie').value || 1)), datumV = $('#stDatum').value || vandaag();
-        const voor = kopie(await Opslag.lees(id) || r), na = kopie(voor), oud = (na.data.settings && na.data.settings.revisie) || {};
-        na.data.settings = na.data.settings || {};
-        // het versienummer blijft bewaard bij terug naar concept, zodat de volgende vaststelling verder telt
-        na.data.settings.revisie = vast ? {status: 'vastgesteld', datum: datumV, versie} : Object.assign({status: 'concept'}, oud.versie ? {versie: oud.versie} : {});
-        d.close();
-        if (JSON.stringify(na.data.settings.revisie) === JSON.stringify(oud)) return;
-        await Opslag.bewaar(na); meld({id, stempel: Opslag.stempel(na)});
-        stap(vast ? `"${naamVan(r)}" vastgesteld: versie ${versie}, ${dag(datumV)}` : `"${naamVan(r)}" terug naar concept`, [[voor, kopie(na)]]);
-        await lijst(); const k = kaart(id); if (k) k.querySelector('[data-a="status"]').focus();
-      };
-      d.showModal(); (d.querySelector('input[name=stStatus]:checked') || d.querySelector('input')).focus();
-    });
+  async function herstellen(id){
+    const r = await vers(id); if (!r) return;
+    const na = kopie(r); delete na.prullenbak;
+    await Opslag.terugzetten(na); meld({id, stempel: Opslag.stempel(na), terug: true});
+    stap(`"${naamVan(r)}" is teruggezet`, [[kopie(r), kopie(na)]]);
+    await lijst(); const k = $('#lijst .proj'); if (k) k.focus(); else $('#zoek').focus();
+  }
+  async function definitief(id){
+    const r = await vers(id); if (!r) return;
+    if (!await vraag(`"${naamVan(r)}" definitief verwijderen? Alle plattegronden van dit project zijn dan weg. Dit kan niet ongedaan worden gemaakt.`, 'Definitief verwijderen', 'Annuleren')){ const k = kaart(id); if (k) k.querySelector('[data-a="definitief"]').focus(); return; }
+    await Opslag.verwijder(id); meld({id, weg: true, definitief: true});
+    toast(`"${naamVan(r)}" is definitief verwijderd.`);
+    await lijst(); const k = $('#lijst .proj'); if (k) k.focus(); else $('#bTerugLijst').hidden ? $('#zoek').focus() : $('#bTerugLijst').focus();
+  }
+  // status van het plan: concept of vastgesteld, met datum, versie en door wie (dezelfde gegevens als in de tekentafel en op het blad)
+  async function statusKiezen(id, terugNaar){
+    const r = await vers(id); if (!r) return;
+    const s = inst(r), v = Revisie.van(s), d = $('#dlgStatus');
+    $('#stNaam').textContent = naamVan(r);
+    d.querySelector(`input[value="${v.status}"]`).checked = true;
+    $('#stDatum').value = v.datum || Revisie.vandaag(); $('#stVersie').value = Revisie.volgende(s); $('#stDoor').value = s.vastgesteld || '';
+    const bij = () => { const vast = d.querySelector('input[value="vastgesteld"]').checked; $('#stVast').classList.toggle('uit', !vast); $('#stDatum').disabled = $('#stVersie').disabled = $('#stDoor').disabled = !vast; };
+    d.querySelectorAll('input[name=stStatus]').forEach(x => x.onchange = bij); bij();
+    const focusTerug = () => { const k = kaart(id); const el = k && (terugNaar === 'meer' ? k.querySelector('.meer') : k.querySelector('[data-a="status"]')); (el || k || $('#zoek')).focus(); };
+    d.onclose = () => { d.onclose = null; setTimeout(focusTerug, 0); };
+    $('#fStatus').onsubmit = async ev => {
+      ev.preventDefault();
+      const vast = d.querySelector('input[value="vastgesteld"]').checked, versie = Math.max(1, Math.round(+$('#stVersie').value || 1)), datumV = $('#stDatum').value || Revisie.vandaag(), door = $('#stDoor').value.trim();
+      const voor = await vers(id); if (!voor){ d.close(); return; }
+      const na = kopie(voor), st = na.data.settings = na.data.settings || {}, oud = Revisie.van(st), t = new Date().toISOString();
+      // terug naar concept na vaststellen: de volgende versie is in bewerking
+      st.revisie = vast ? {status: 'vastgesteld', datum: datumV, versie, t} : {status: 'concept', versie: oud.status === 'vastgesteld' ? oud.versie + 1 : oud.versie, t};
+      if (!st.revisie.versie) delete st.revisie.versie;
+      if (vast) st.vastgesteld = door;
+      d.onclose = null; d.close();
+      if (JSON.stringify(Object.assign({}, st.revisie, {t: 0})) === JSON.stringify(Object.assign({}, inst(voor).revisie || {status: 'concept'}, {t: 0})) && (st.vastgesteld || '') === (inst(voor).vastgesteld || '')){ focusTerug(); return; }
+      // nieuwe stempel: een open tekentafel laadt de status (of neemt hem over bij bewaren, want hij is nieuwer)
+      await Opslag.bewaar(na); meld({id, stempel: Opslag.stempel(na)});
+      stap(vast ? `"${naamVan(r)}" vastgesteld: versie ${versie}, ${Revisie.dag(datumV)}` : `"${naamVan(r)}" is weer concept`, [[voor, kopie(na)]]);
+      await lijst(); focusTerug();
+    };
+    d.showModal(); (d.querySelector('input[name=stStatus]:checked') || d.querySelector('input')).focus();
   }
   function reservekopie(r){
     const blob = new Blob([JSON.stringify({app: 'spirix-plattegrond-project', versie: 1, gemaakt: new Date().toISOString(), project: r})], {type: 'application/json'});
     const el = document.createElement('a'); el.href = URL.createObjectURL(blob); el.download = `plattegrond-${(r.naam || 'project').replace(/[^\w-]+/g, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(el.href), 4000);
   }
-  async function actie(id, a){
+  async function actie(id, a, van){
     if (a === 'naam') return hernoemen(id);
     if (a === 'dup') return dupliceren(id);
     if (a === 'weg') return verwijderen(id);
-    if (a === 'status') return statusKiezen(id);
-    const r = await Opslag.lees(id); if (!r) return;
+    if (a === 'herstel') return herstellen(id);
+    if (a === 'definitief') return definitief(id);
+    if (a === 'status') return statusKiezen(id, van);
+    const r = await vers(id); if (!r) return;
     if (a === 'deel') return gebouwdeelToevoegen(r);
-    if (a === 'kopie') return reservekopie(r);
+    if (a === 'kopie'){ reservekopie(r); toast(`Reservekopie van "${naamVan(r)}" gedownload.`); }
   }
 
   /* ---------- menu "Meer" (ook met rechts klikken op een kaart) ---------- */
@@ -185,7 +256,7 @@
   function openMenu(knop, x, y){
     sluitMenu(); const id = knop.closest('.proj').dataset.id;
     const el = document.createElement('div'); el.className = 'pmenu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', 'Acties');
-    el.innerHTML = [['naam', 'Naam wijzigen', 'F2'], ['dup', 'Dupliceren'], ['status', 'Status: concept of vastgesteld…'], ['deel', '+ Gebouwdeel toevoegen'], ['kopie', 'Reservekopie downloaden (.json)'], null, ['weg', 'Verwijderen', 'Delete']]
+    el.innerHTML = [['naam', 'Naam wijzigen', 'F2'], ['dup', 'Dupliceren'], ['status', 'Status: concept of vastgesteld…'], ['deel', '+ Gebouwdeel toevoegen'], ['kopie', 'Reservekopie downloaden (.json)'], null, ['weg', 'Naar de prullenbak', 'Delete']]
       .map(i => i ? `<button type="button" role="menuitem" tabindex="-1" data-a="${i[0]}"${i[0] === 'weg' ? ' class="gevaar"' : ''}><span>${i[1]}</span>${i[2] ? `<kbd>${i[2]}</kbd>` : ''}</button>` : '<hr>').join('');
     document.body.appendChild(el);
     const q = knop.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
@@ -200,30 +271,45 @@
       else if (e.key === 'Home'){ e.preventDefault(); items[0].focus(); } else if (e.key === 'End'){ e.preventDefault(); items[items.length - 1].focus(); }
       else if (e.key === 'Escape' || e.key === 'Tab'){ e.preventDefault(); sluitMenu(true); }
     });
-    el.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; sluitMenu(false); actie(id, b.dataset.a); });
+    el.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; sluitMenu(false); actie(id, b.dataset.a, 'meer'); });
   }
   document.addEventListener('pointerdown', e => { if (menu && !menu.el.contains(e.target) && !menu.knop.contains(e.target)) sluitMenu(false); }, true);
   window.addEventListener('resize', () => sluitMenu(false));
   $('#lijst').addEventListener('click', e => {
     const m = e.target.closest('.meer'); if (m){ if (menu && menu.knop === m) sluitMenu(true); else openMenu(m); return; }
-    const b = e.target.closest('[data-a]'); if (b) actie(b.closest('.proj').dataset.id, b.dataset.a);
+    const b = e.target.closest('[data-a]'); if (b){ actie(b.closest('.proj').dataset.id, b.dataset.a); return; }
+    // een klik op een lege plek van de kaart kiest de kaart (dan werken F2 en Delete)
+    const k = e.target.closest('.proj'); if (k && !e.target.closest('a, button, input')) k.focus();
   });
-  $('#lijst').addEventListener('contextmenu', e => { const k = e.target.closest('.proj'); if (!k || e.target.closest('input')) return; e.preventDefault(); openMenu(k.querySelector('.meer'), e.clientX, e.clientY); });
-  $('#lijst').addEventListener('dblclick', e => { const h = e.target.closest('h3'); if (h && !h.querySelector('input')){ e.preventDefault(); actie(h.closest('.proj').dataset.id, 'naam'); } });
+  $('#lijst').addEventListener('contextmenu', e => { const k = e.target.closest('.proj'); if (!k || e.target.closest('input') || !k.querySelector('.meer')) return; e.preventDefault(); k.focus(); openMenu(k.querySelector('.meer'), e.clientX, e.clientY); });
+  $('#lijst').addEventListener('dblclick', e => { const h = e.target.closest('h3'); if (h && !h.querySelector('input') && h.closest('.proj').querySelector('.meer')){ e.preventDefault(); actie(h.closest('.proj').dataset.id, 'naam'); } });
 
-  // sneltoetsen: / zoeken, F2 naam, Delete verwijderen, Ctrl+Z ongedaan maken; nooit in een tekstveld of venster
+  /* sneltoetsen: / zoeken, Ctrl+Z ongedaan maken; F2 en Delete alleen als de kaart zelf gekozen is (focusrand om de hele kaart),
+     nooit als de focus op een knop of link in de kaart staat, en nooit in een tekstveld of venster. Pijltjes gaan naar de volgende kaart. */
   document.addEventListener('keydown', e => {
     if ($('#start').hidden || !$('#wiz').hidden || document.querySelector('dialog[open]')) return;
-    const veld = e.target.closest && e.target.closest('input, textarea, select, [contenteditable]');
-    if (veld) return;
-    const k = document.activeElement && document.activeElement.closest && document.activeElement.closest('.proj');
+    if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+    const a = document.activeElement, k = a && a.classList && a.classList.contains('proj') ? a : null;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z'){ if (menu) sluitMenu(false); e.preventDefault(); ongedaan(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === '/' && !$('#lijstKop').hidden){ e.preventDefault(); $('#zoek').focus(); $('#zoek').select(); return; }
     if (!k || menu) return;
+    const zicht = [...$('#lijst').children].filter(x => !x.hidden), i = zicht.indexOf(k);
+    if (/^Arrow(Right|Down|Left|Up)$/.test(e.key)){
+      const kol = weergave === 'lijst' ? 1 : Math.max(1, Math.round($('#lijst').clientWidth / k.offsetWidth));
+      const d = {ArrowRight: 1, ArrowLeft: -1, ArrowDown: kol, ArrowUp: -kol}[e.key], n = zicht[i + d];
+      if (n){ e.preventDefault(); n.focus(); n.scrollIntoView({block: 'nearest'}); } return; }
+    if (e.key === 'Enter'){ e.preventDefault(); const l = k.querySelector('a.pnaam'); if (l) l.click(); return; }
+    if (inBak){ if (e.key === 'Delete'){ e.preventDefault(); actie(k.dataset.id, 'definitief'); } return; }
     if (e.key === 'F2'){ e.preventDefault(); actie(k.dataset.id, 'naam'); }
     else if (e.key === 'Delete' || e.key === 'Backspace'){ e.preventDefault(); actie(k.dataset.id, 'weg'); }
   });
+
+  // andere tabbladen: een ander startscherm of een tekentafel bewaarde, verwijderde of zette iets terug: lijst verversen
+  let ververs = null;
+  const straksVerversen = () => { clearTimeout(ververs); ververs = setTimeout(() => lijst(), 120); };
+  try { const k = new BroadcastChannel(KANAAL); k.onmessage = ev => { if (!ev.data || ev.data.bron !== PAGINA) straksVerversen(); }; } catch(e){}
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) straksVerversen(); });
 
   function gebouwdeelToevoegen(r, bestand){
     const n = (r.data.parts || []).filter(p => !p.calOnly).length;
@@ -249,7 +335,7 @@
   document.querySelectorAll('[data-sluit]').forEach(b => b.onclick = () => b.closest('dialog').close());
   $('#fNieuw').onsubmit = async ev => {
     ev.preventDefault(); const naam = $('#nNaam').value.trim(); if (!naam) return;
-    const rec = {id: Opslag.nieuwId(), naam, adres: $('#nAdres').value.trim(), gemaakt: new Date().toISOString(), data: leegProjectData(naam, $('#nAdres').value.trim())};
+    const rec = {id: Opslag.nieuwId(), schema: 2, naam, adres: $('#nAdres').value.trim(), gemaakt: new Date().toISOString(), data: leegProjectData(naam, $('#nAdres').value.trim())};
     await Opslag.bewaar(rec); Opslag.vastzetten(); $('#dlgNieuw').close(); lijst(); gebouwdeelToevoegen(rec, wachtBestand); wachtBestand = null;
   };
 
@@ -287,5 +373,10 @@
     // vanuit de tekentafel: ?p=<id>&toevoegen=1 opent meteen het inlezen
     const q = new URLSearchParams(location.search), id = q.get('p');
     if (id && q.get('toevoegen')){ const r = await Opslag.lees(id); history.replaceState(null, '', location.pathname); if (r) gebouwdeelToevoegen(r); }
+    // een project uit de prullenbak openen (bijv. een oude link): naar de prullenbak, daar kun je het terugzetten
+    const pb = q.get('prullenbak');
+    if (pb){ history.replaceState(null, '', location.pathname); const r = await Opslag.lees(pb);
+      if (r && r.prullenbak){ inBak = true; await lijst(pb); toast(`"${naamVan(r)}" staat in de prullenbak. Zet het terug om het te openen.`); }
+      else toast('Dit project bestaat niet meer.'); }
   });
 })();

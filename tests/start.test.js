@@ -35,159 +35,231 @@ const KLANTEN = [
   ['Zorgcentrum Het Anker', 'Zuiderkade 1, Heerenveen', ['Vleugel A', 'Vleugel B', 'Keuken']],
   ['Garage Postma', 'Stationsweg 5, Drachten', ['Werkplaats']],
 ];
-async function zaai(ctx, basis, aantal){
+async function zaai(ctx, basis, aantal, extra = true){
   const pg = await ctx.newPage();
   await pg.goto(basis + '/index.html');
-  await pg.evaluate(([lijst, aantal]) => new Promise(res => {
+  await pg.evaluate(([lijst, aantal, extra]) => new Promise(res => {
     const r = indexedDB.open('spirix-plattegrond', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('projecten', { keyPath: 'id' });
     r.onsuccess = () => {
       const t = r.result.transaction('projecten', 'readwrite'), s = t.objectStore('projecten'); s.clear();
+      const maak = (id, naam, adres, delen, i) => { const d = new Date(Date.UTC(2026, 10, 20 + i, 9, 0)).toISOString();
+        const data = leegProjectData(naam, adres); data.parts = delen.map((n, j) => nieuwDeel({ id: `d${i}${j}`, name: n, rev: '01-11-2026', checked: '01-11-2026', locations: [{ id: 'o' + j, name: n + ' – locatie 1', x: 10, y: 10 }] }));
+        return { id, naam, adres, gemaakt: d, gewijzigd: d, stempel: 's' + i, data }; };
       lijst.slice(0, aantal).forEach(([naam, adres, delen], i) => {
-        const d = new Date(Date.UTC(2026, 10, 20 + i, 9, 0)).toISOString();
-        const data = leegProjectData(naam, adres); data.parts = delen.map((n, j) => nieuwDeel({ id: `d${i}${j}`, name: n, locations: [{ id: 'o' + j, name: n + ' – locatie 1', x: 10, y: 10 }] }));
-        if (i === 1) data.settings.revisie = { status: 'vastgesteld', datum: '2026-11-15', versie: 3 };
-        s.put({ id: 'k' + i, naam, adres, gemaakt: d, gewijzigd: d, stempel: 's' + i, data });
+        const rec = maak('k' + i, naam, adres, delen, i);
+        if (i === 1){ rec.data.settings.revisie = { status: 'vastgesteld', datum: '2026-11-15', versie: 3 }; rec.data.settings.vastgesteld = 'QHSE-manager'; }
+        s.put(rec);
       });
+      if (extra && aantal){
+        // oud project (vóór schema 2): projectnaam wordt eenmalig de huidige bedrijfsnaam
+        const oud = maak('k7', 'Oude projectnaam', 'Kerkstraat 1, Sneek', ['Begane grond'], 7); oud.data.settings.bedrijf = 'Smederij Bouma BV'; s.put(oud);
+        // in de prullenbak: 2 dagen en 31 dagen geleden (die laatste is na 30 dagen definitief weg)
+        const b1 = maak('k8', 'Kapsalon Knip', 'Dorpsweg 2, Joure', ['Salon'], 8); b1.schema = 2; b1.prullenbak = new Date(Date.now() - 2 * 864e5).toISOString(); s.put(b1);
+        const b2 = maak('k9', 'Oud Archief', 'Laan 9, Sneek', ['Archief'], 9); b2.schema = 2; b2.prullenbak = new Date(Date.now() - 31 * 864e5).toISOString(); s.put(b2);
+      }
       t.oncomplete = () => { r.result.close(); res(); };
     };
-  }), [KLANTEN, aantal]);
+  }), [KLANTEN, aantal, extra]);
   await pg.close();
 }
 const kaarten = pg => pg.evaluate(() => [...document.querySelectorAll('#lijst .proj')].filter(k => !k.hidden).map(k => k.querySelector('.pnaam').textContent));
 const record = (pg, id) => pg.evaluate(id => Opslag.lees(id), id);
+const ruw = (pg, id) => pg.evaluate(id => new Promise(res => { const r = indexedDB.open('spirix-plattegrond', 1); r.onsuccess = () => { const g = r.result.transaction('projecten').objectStore('projecten').get(id); g.onsuccess = () => { r.result.close(); res(g.result || null); }; }; }), id);
 const toastTekst = pg => pg.evaluate(() => { const t = document.getElementById('startToast'); return t.hidden ? '' : t.textContent; });
+const focusOp = pg => pg.evaluate(() => { const a = document.activeElement; return a ? (a.classList.contains('proj') ? 'kaart:' + a.dataset.id : (a.dataset && a.dataset.a) || a.className || a.id || a.tagName) : ''; });
+const wacht = (pg, ms = 120) => pg.waitForTimeout(ms);
+const openTekentafel = async (ctx, basis, id, fouten) => { const t = await ctx.newPage(); t.on('pageerror', e => fouten.push(String(e))); await t.goto(basis + '/bewerken.html?p=' + id);
+  await t.waitForFunction(() => typeof STATUS !== 'undefined' && !document.getElementById('laden')); await t.evaluate(() => { if (!document.getElementById('home').hidden) setMode('ontr'); const d = document.getElementById('dlgHelp'); if (d && d.open) d.close(); }); return t; };
 
 async function scenario(br, basis, W, H, shots){
-  const ctx = await br.newContext({ viewport: { width: W, height: H } });
+  const ctx = await br.newContext({ viewport: { width: W, height: H }, acceptDownloads: true });
   const shot = async naam => { if (shots) await pg.screenshot({ path: path.join(shots, `start-${naam}-${W}x${H}.png`) }); };
   const pagefouten = [];
-  // lege toestand
   await zaai(ctx, basis, 0);
   const pg = await ctx.newPage(); pg.on('pageerror', e => pagefouten.push(String(e)));
-  await pg.goto(basis + '/index.html'); await pg.waitForTimeout(200);
+  await pg.goto(basis + '/index.html'); await wacht(pg, 200);
   console.log(`== ${W}x${H}: startscherm`);
   ok(await pg.evaluate(() => !document.getElementById('leeg').hidden && document.getElementById('lijstKop').hidden && /Nog geen projecten/.test(document.getElementById('leeg').textContent)), 'lege toestand: "Nog geen projecten" met uitleg en knop, geen zoekbalk');
   await shot('leeg');
   await pg.click('#bNieuw3'); ok(await pg.evaluate(() => document.getElementById('dlgNieuw').open), 'lege toestand: "+ Nieuw project" opent het venster'); await pg.keyboard.press('Escape');
 
-  await zaai(ctx, basis, KLANTEN.length); await pg.reload(); await pg.waitForTimeout(250);
+  await zaai(ctx, basis, KLANTEN.length); await pg.reload(); await wacht(pg, 300);
   let n = await kaarten(pg);
-  ok(n.length === 7 && n[0] === 'Garage Postma' && await pg.evaluate(() => document.getElementById('aantal').textContent === '7'), 'alle projecten, laatst gewijzigd bovenaan, met aantal', n);
-  ok(await pg.evaluate(() => { const k = document.querySelector('.proj[data-id="k1"] .pstatus').textContent; return /Vastgesteld/.test(k) && /versie 3/.test(k) && /15 november 2026/.test(k); }), 'status: vastgesteld met versie en datum op de kaart');
+  ok(n.length === 8 && n[0] === 'Smederij Bouma BV' && await pg.evaluate(() => document.getElementById('aantal').textContent === '8'), 'alle projecten (niet die in de prullenbak), laatst gewijzigd bovenaan', n);
+  let r = await record(pg, 'k7');
+  ok(r.naam === 'Smederij Bouma BV' && r.schema === 2 && r.data.settings.bedrijf === 'Smederij Bouma BV', 'oud project: projectnaam wordt eenmalig de huidige bedrijfsnaam', { naam: r.naam });
+  ok(!(await ruw(pg, 'k9')) && !!(await ruw(pg, 'k8')), 'na 30 dagen in de prullenbak definitief weg; 2 dagen oud blijft');
+  ok(await pg.evaluate(() => !document.getElementById('bBak').hidden && document.getElementById('bBak').textContent === 'Prullenbak (1)'), 'knop "Prullenbak (1)" in de balk');
+  ok(await pg.evaluate(() => { const k = document.querySelector('.proj[data-id="k1"] .pstatus').textContent; return /Vastgesteld/.test(k) && /versie 3/.test(k) && /15 november 2026/.test(k) && /QHSE-manager/.test(k); }), 'status: vastgesteld met versie, datum en door wie op de kaart');
   ok(await pg.evaluate(() => /Concept/.test(document.querySelector('.proj[data-id="k0"] .pstatus').textContent)), 'status: concept op de kaart');
+  ok(await pg.evaluate(() => [...document.querySelectorAll('.proj')].every(k => { const b = k.querySelector('[data-a="kopie"]'); return b && b.getBoundingClientRect().width > 0; })), 'Reservekopie staat zichtbaar op elke kaart');
+  const dl = pg.waitForEvent('download'); await pg.click('.proj[data-id="k0"] [data-a="kopie"]'); const d = await dl;
+  ok(/^plattegrond-bakkerij-de-vries-/.test(d.suggestedFilename()), 'Reservekopie downloadt het project (.json)', d.suggestedFilename());
   await shot('lijst');
 
-  // zoeken: op naam, adres en gebouwdeel, zonder accenten en hoofdletters
+  // lijstweergave: veel meer projecten in beeld
+  const inBeeld = () => pg.evaluate(() => [...document.querySelectorAll('#lijst .proj')].filter(k => { const q = k.getBoundingClientRect(); return q.top >= 0 && q.bottom <= innerHeight; }).length);
+  await pg.evaluate(() => scrollTo(0, document.getElementById('lijstKop').getBoundingClientRect().top + scrollY - 10));
+  const rasterAantal = await inBeeld();
+  await pg.click('#weergave [data-w="lijst"]'); await pg.evaluate(() => scrollTo(0, document.getElementById('lijstKop').getBoundingClientRect().top + scrollY - 10));
+  const lijstAantal = await inBeeld();
+  ok(lijstAantal >= (W >= 1440 ? 8 : 7) && lijstAantal >= rasterAantal, `lijstweergave: ${lijstAantal} projecten helemaal in beeld (kaarten: ${rasterAantal})`);
+  ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'lijstweergave: niets steekt opzij uit');
+  await shot('lijstweergave');
+  await pg.reload(); await wacht(pg, 250);
+  ok(await pg.evaluate(() => document.getElementById('lijst').classList.contains('alslijst')), 'weergave blijft bewaard na herladen');
+  await pg.click('#weergave [data-w="raster"]'); await pg.evaluate(() => scrollTo(0, 0));
+
+  // zoeken (ook op bedrijfsnaam) en sorteren
   await pg.keyboard.press('/'); ok(await pg.evaluate(() => document.activeElement.id === 'zoek'), '"/" zet de cursor in het zoekveld');
-  await pg.keyboard.type('harlingen');
-  n = await kaarten(pg); ok(n.length === 2 && await pg.evaluate(() => document.getElementById('aantal').textContent === '2 van 7'), 'zoeken op adres', n);
+  await pg.keyboard.type('harlingen'); n = await kaarten(pg); ok(n.length === 2 && await pg.evaluate(() => document.getElementById('aantal').textContent === '2 van 8'), 'zoeken op adres', n);
   await pg.fill('#zoek', 'cafe stern'); n = await kaarten(pg); ok(n.length === 1 && n[0] === 'Café Ŝtern', 'zoeken zonder accenten, meerdere woorden', n);
   await pg.fill('#zoek', 'vleugel b'); n = await kaarten(pg); ok(n.length === 1 && n[0] === 'Zorgcentrum Het Anker', 'zoeken op gebouwdeel', n);
   await pg.fill('#zoek', 'xyz'); ok(await pg.evaluate(() => !document.getElementById('geenTreffers').hidden && /Geen projecten gevonden voor "xyz"/.test(document.getElementById('geenTekst').textContent)), 'geen treffers: duidelijke melding met "Zoekterm wissen"');
-  await shot('geen-treffers');
-  await pg.click('#bWis'); n = await kaarten(pg); ok(n.length === 7, 'zoekterm wissen toont alles weer');
-  await pg.fill('#zoek', 'hal'); await pg.keyboard.press('Escape'); ok((await kaarten(pg)).length === 7, 'Esc in het zoekveld wist de zoekterm');
-
-  // sorteren op naam, zoals een mens (accenten, hoofdletters, getallen), en dat blijft bewaard
+  await pg.click('#bWis'); ok((await kaarten(pg)).length === 8, 'zoekterm wissen toont alles weer');
   await pg.selectOption('#sorteer', 'naam'); n = await kaarten(pg);
-  ok(JSON.stringify(n) === JSON.stringify(['aannemer Bouwma', 'Bakkerij De Vries', 'Café Ŝtern', 'Garage Postma', 'Hal 2 Logistiek', 'Hal 10 Logistiek', 'Zorgcentrum Het Anker']), 'sorteren op naam (A–Z, hoofdletters en getallen zoals verwacht)', n);
-  await pg.reload(); await pg.waitForTimeout(200);
-  ok(await pg.evaluate(() => document.getElementById('sorteer').value === 'naam') && (await kaarten(pg))[0] === 'aannemer Bouwma', 'sortering blijft bewaard na herladen');
+  ok(JSON.stringify(n.slice(0, 6)) === JSON.stringify(['aannemer Bouwma', 'Bakkerij De Vries', 'Café Ŝtern', 'Garage Postma', 'Hal 2 Logistiek', 'Hal 10 Logistiek']), 'sorteren op naam (A–Z, getallen zoals verwacht)', n);
   await pg.selectOption('#sorteer', 'recent');
 
-  // menu Meer: met toetsenbord te bedienen
+  // kaart kiezen en sneltoetsen: alleen op de kaart zelf, nooit op een knop in de kaart
+  await pg.focus('.proj[data-id="k2"] [data-a="status"]'); await pg.keyboard.press('Backspace'); await pg.keyboard.press('Delete'); await pg.keyboard.press('F2'); await wacht(pg);
+  ok(!!(await record(pg, 'k2')) && !(await record(pg, 'k2')).prullenbak && !(await pg.$('input.hernoem')), 'Delete, Backspace en F2 met de focus op een knop in de kaart doen niets');
+  await pg.click('.proj[data-id="k2"] .pmeta'); ok(await focusOp(pg) === 'kaart:k2', 'klik op een lege plek van de kaart kiest de kaart (focusrand)');
+  await shot('kaart-gekozen');
+  await pg.keyboard.press('ArrowRight'); const volgend = await focusOp(pg); ok(/^kaart:/.test(volgend) && volgend !== 'kaart:k2', 'pijltje rechts: volgende kaart', volgend);
+  await pg.keyboard.press('ArrowLeft'); ok(await focusOp(pg) === 'kaart:k2', 'pijltje links: terug');
+
+  // naam wijzigen: alleen de projectnaam, niet de bedrijfsnaam op de plattegronden; geen nieuwe versie van de inhoud
+  await pg.keyboard.press('F2'); await wacht(pg, 80);
+  ok(await pg.evaluate(() => document.activeElement.classList.contains('hernoem')), 'F2 op een gekozen kaart: naam wijzigen');
+  await pg.keyboard.press('Control+a'); await pg.keyboard.type('Bouwma – project Joure'); await pg.keyboard.press('Enter'); await wacht(pg);
+  r = await record(pg, 'k2');
+  ok(r.naam === 'Bouwma – project Joure' && r.data.settings.bedrijf === 'aannemer Bouwma' && r.stempel === 's2', 'naam wijzigen verandert alleen de projectnaam (bedrijfsnaam op de plattegrond blijft)', { naam: r.naam, b: r.data.settings.bedrijf, s: r.stempel });
+  await pg.keyboard.press('Control+z'); await wacht(pg);
+  ok((await record(pg, 'k2')).naam === 'aannemer Bouwma', 'Ctrl+Z zet de oude naam terug');
+
+  // menu Meer
   await pg.click('.proj[data-id="k0"] .meer');
   ok(await pg.evaluate(() => !!document.querySelector('.pmenu') && document.activeElement.dataset.a === 'naam'), 'menu "Meer" opent met de focus op het eerste item');
   await shot('menu');
-  await pg.keyboard.press('ArrowDown'); ok(await pg.evaluate(() => document.activeElement.dataset.a === 'dup'), 'pijl omlaag in het menu');
   await pg.keyboard.press('Escape'); ok(await pg.evaluate(() => !document.querySelector('.pmenu') && document.activeElement.classList.contains('meer')), 'Esc sluit het menu, focus terug op de knop');
 
-  // naam wijzigen (ook de naam op de plattegronden), Esc annuleert, Ctrl+Z zet terug
-  await pg.click('.proj[data-id="k0"] .meer'); await pg.click('.pmenu [data-a="naam"]'); await pg.waitForTimeout(80);
-  ok(await pg.evaluate(() => document.activeElement.classList.contains('hernoem')), 'naam wijzigen: invoerveld op de kaart');
-  await pg.keyboard.press('Escape'); ok((await record(pg, 'k0')).naam === 'Bakkerij De Vries', 'Esc annuleert het wijzigen van de naam');
-  await pg.dblclick('.proj[data-id="k0"] h3'); await pg.waitForTimeout(80);
-  await pg.keyboard.press('Control+a'); await pg.keyboard.type('Bakkerij De Vries B.V.'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(100);
-  let r = await record(pg, 'k0');
-  ok(r.naam === 'Bakkerij De Vries B.V.' && r.data.settings.bedrijf === 'Bakkerij De Vries B.V.' && /Naam gewijzigd/.test(await toastTekst(pg)), 'naam wijzigen (dubbelklik): bewaard, ook als bedrijfsnaam op de plattegrond, met melding', { naam: r.naam, b: r.data.settings.bedrijf });
-  await shot('hernoemd');
-  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(100);
+  // status: vastgesteld met datum, versie en door wie; de focus komt terug op de knop
+  await pg.click('.proj[data-id="k0"] [data-a="status"]'); await wacht(pg, 80);
+  ok(await pg.evaluate(() => document.getElementById('dlgStatus').open && document.getElementById('stVersie').value === '1' && document.getElementById('stDoor').disabled), 'status: venster opent op concept; datum, versie en door wie pas bij vastgesteld');
+  await pg.check('#dlgStatus input[value="vastgesteld"]'); await pg.fill('#stDatum', '2026-12-01'); await pg.fill('#stVersie', '2'); await pg.fill('#stDoor', 'Directie');
+  await shot('status');
+  await pg.click('#stKnop'); await wacht(pg);
   r = await record(pg, 'k0');
-  ok(r.naam === 'Bakkerij De Vries' && r.data.settings.bedrijf === 'Bakkerij De Vries' && r.stempel === 's0', 'Ctrl+Z zet de oude naam precies terug', { naam: r.naam, s: r.stempel });
-  // F2 op een gefocuste kaart
-  await pg.focus('.proj[data-id="k2"] .meer'); await pg.keyboard.press('F2'); await pg.waitForTimeout(80);
-  ok(await pg.evaluate(() => document.activeElement.classList.contains('hernoem') && document.activeElement.closest('.proj').dataset.id === 'k2'), 'F2 wijzigt de naam van het gefocuste project');
-  await pg.keyboard.press('Control+z'); ok(await pg.evaluate(() => document.activeElement.classList.contains('hernoem')), 'Ctrl+Z in het naamveld blijft van het tekstveld (geen ongedaan maken van de lijst)');
-  await pg.keyboard.press('Escape');
+  ok(r.data.settings.revisie.status === 'vastgesteld' && r.data.settings.revisie.versie === 2 && r.data.settings.revisie.datum === '2026-12-01' && r.data.settings.vastgesteld === 'Directie' && /versie 2 · 1 december 2026 · Directie/.test(await pg.textContent('.proj[data-id="k0"] .pstatus')), 'status vastgesteld: datum, versie en door wie bewaard en op de kaart', r.data.settings.revisie);
+  ok(await focusOp(pg) === 'status', 'na opslaan staat de focus weer op de knop Status', await focusOp(pg));
+  await pg.keyboard.press('Backspace'); await wacht(pg); ok(!(await record(pg, 'k0')).prullenbak, 'Backspace direct na de status verwijdert niets');
+  await pg.click('.proj[data-id="k0"] [data-a="status"]'); await wacht(pg, 80); await pg.keyboard.press('Escape'); await wacht(pg, 50);
+  ok(await focusOp(pg) === 'status', 'na annuleren (Esc) staat de focus weer op de knop Status');
+  await pg.click('.proj[data-id="k0"] [data-a="status"]'); await wacht(pg, 80); await pg.check('#dlgStatus input[value="concept"]'); await pg.click('#stKnop'); await wacht(pg);
+  r = await record(pg, 'k0');
+  ok(r.data.settings.revisie.status === 'concept' && r.data.settings.revisie.versie === 3, 'terug naar concept: versie 3 in bewerking', r.data.settings.revisie);
+  await pg.click('.proj[data-id="k0"] [data-a="status"]'); await wacht(pg, 80);
+  ok(await pg.evaluate(() => document.getElementById('stVersie').value === '3'), 'vaststellen stelt dan versie 3 voor'); await pg.keyboard.press('Escape');
+  await pg.keyboard.press('Control+z'); await wacht(pg); await pg.keyboard.press('Control+z'); await wacht(pg);
+  ok(Revisie_concept(await record(pg, 'k0')), 'twee keer Ctrl+Z: weer zoals het was');
 
-  // dupliceren
-  await pg.click('.proj[data-id="k5"] .meer'); await pg.click('.pmenu [data-a="dup"]'); await pg.waitForTimeout(150);
-  n = await kaarten(pg);
+  // dupliceren: concept, zonder "vastgesteld door", revisiedata en controles
+  await pg.click('.proj[data-id="k1"] .meer'); await pg.click('.pmenu [data-a="dup"]'); await wacht(pg, 200);
   const dupId = await pg.evaluate(() => [...document.querySelectorAll('#lijst .proj')][0].dataset.id);
   r = await record(pg, dupId);
-  ok(n.length === 8 && n[0] === 'Zorgcentrum Het Anker (kopie)' && r.data.parts.length === 3 && r.data.settings.revisie.status === 'concept' && dupId !== 'k5', 'dupliceren: kopie met alle gebouwdelen bovenaan, begint als concept', { n: n[0], id: dupId });
-  await pg.click('#tTerug'); await pg.waitForTimeout(150);
-  ok((await kaarten(pg)).length === 7 && !(await record(pg, dupId)), '"Ongedaan maken" in de melding haalt de kopie weer weg');
+  ok(r.naam === 'Café Ŝtern (kopie)' && r.data.settings.revisie.status === 'concept' && !r.data.settings.revisie.versie && r.data.settings.vastgesteld === '' && r.data.parts.every(p => p.rev === '' && !p.checked), 'dupliceren: concept, "vastgesteld door", revisiedatum en controles leeg', { naam: r.naam, rev: r.data.settings.revisie, door: r.data.settings.vastgesteld });
 
-  // status: vastgesteld met datum en versie; terug naar concept; ongedaan
-  await pg.click('.proj[data-id="k0"] [data-a="status"]'); await pg.waitForTimeout(80);
-  ok(await pg.evaluate(() => document.getElementById('dlgStatus').open && document.getElementById('stVersie').value === '1' && document.getElementById('stDatum').disabled), 'status: venster opent op concept; datum en versie pas bij vastgesteld');
-  await pg.check('#dlgStatus input[value="vastgesteld"]'); await pg.fill('#stDatum', '2026-12-01'); await pg.fill('#stVersie', '2');
-  await shot('status');
-  await pg.click('#stKnop'); await pg.waitForTimeout(100);
-  r = await record(pg, 'k0');
-  ok(JSON.stringify(r.data.settings.revisie) === JSON.stringify({ status: 'vastgesteld', datum: '2026-12-01', versie: 2 }) && /versie 2 · 1 december 2026/.test(await pg.textContent('.proj[data-id="k0"] .pstatus')), 'status vastgesteld: datum en versie bewaard en op de kaart', r.data.settings.revisie);
-  await pg.click('.proj[data-id="k0"] [data-a="status"]'); await pg.waitForTimeout(80);
-  ok(await pg.evaluate(() => document.getElementById('stVersie').value === '2' && document.getElementById('stDatum').value === '2026-12-01'), 'status opnieuw openen toont de vastgestelde versie');
-  await pg.check('#dlgStatus input[value="concept"]'); await pg.click('#stKnop'); await pg.waitForTimeout(100);
-  r = await record(pg, 'k0');
-  ok(r.data.settings.revisie.status === 'concept' && r.data.settings.revisie.versie === 2, 'terug naar concept: versienummer blijft onthouden', r.data.settings.revisie);
-  await pg.click('.proj[data-id="k0"] [data-a="status"]'); await pg.waitForTimeout(80);
-  ok(await pg.evaluate(() => document.getElementById('stVersie').value === '3'), 'opnieuw vaststellen stelt de volgende versie voor (3)');
-  await pg.keyboard.press('Escape');
-  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(100);
-  ok((await record(pg, 'k0')).data.settings.revisie.status === 'vastgesteld', 'Ctrl+Z: weer vastgesteld');
-  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(100);
-  ok((await record(pg, 'k0')).data.settings.revisie.status === 'concept' && !(await record(pg, 'k0')).data.settings.revisie.versie, 'nog een Ctrl+Z: zoals het was');
+  // verwijderen = naar de prullenbak (blijft bewaard, ook na herladen); terugzetten; definitief alleen met een vraag
+  await pg.click(`.proj[data-id="${dupId}"] .pmeta`); await pg.keyboard.press('Delete'); await wacht(pg, 200);
+  r = await ruw(pg, dupId);
+  ok(r && r.prullenbak && /staat in de prullenbak/.test(await toastTekst(pg)) && !(await kaarten(pg)).includes('Café Ŝtern (kopie)') && await pg.evaluate(() => document.getElementById('bBak').textContent === 'Prullenbak (2)'), 'Delete op een gekozen kaart: naar de prullenbak (bewaard), met melding');
+  ok(/^kaart:/.test(await focusOp(pg)), 'daarna is de volgende kaart gekozen');
+  await shot('naar-prullenbak');
+  await pg.reload(); await wacht(pg, 250);
+  await pg.click('#bBak'); await wacht(pg, 150);
+  n = await kaarten(pg);
+  ok(n.length === 2 && n.includes('Café Ŝtern (kopie)') && await pg.evaluate(() => /nog 30 dagen/.test(document.querySelector('.proj').textContent) && !document.getElementById('bakKop').hidden), 'na herladen staat het nog in de prullenbak, met "nog 30 dagen"', n);
+  await shot('prullenbak');
+  await pg.click(`.proj[data-id="${dupId}"] [data-a="herstel"]`); await wacht(pg, 200);
+  ok(!(await record(pg, dupId)).prullenbak && /teruggezet/.test(await toastTekst(pg)), 'Terugzetten haalt het uit de prullenbak');
+  await pg.keyboard.press('Control+z'); await wacht(pg, 150);
+  ok(!!(await record(pg, dupId)).prullenbak, 'Ctrl+Z zet het weer in de prullenbak');
+  await pg.click(`.proj[data-id="${dupId}"] [data-a="definitief"]`); await wacht(pg, 80);
+  ok(await pg.evaluate(() => document.getElementById('dlgMelding').open && /"Café Ŝtern \(kopie\)" definitief verwijderen\?/.test(document.getElementById('mTekst').textContent)), 'Definitief verwijderen vraagt eerst, met de naam van het project');
+  await shot('definitief-vraag');
+  await pg.click('#mNee'); await wacht(pg); ok(!!(await ruw(pg, dupId)), 'Annuleren: blijft in de prullenbak');
+  await pg.click(`.proj[data-id="${dupId}"] [data-a="definitief"]`); await wacht(pg, 80); await pg.click('#mJa'); await wacht(pg, 200);
+  ok(!(await ruw(pg, dupId)) && /definitief verwijderd/.test(await toastTekst(pg)), 'bevestigd: definitief weg');
+  await pg.click('#bTerugLijst'); await wacht(pg, 150);
+  ok(await pg.evaluate(() => document.getElementById('kopTekst').textContent === 'Projecten'), 'terug naar alle projecten');
 
-  // verwijderen met ongedaan maken (geen vraag vooraf); een open tekentafel merkt het en gaat verder na ongedaan maken
-  const tt = await ctx.newPage(); tt.on('pageerror', e => pagefouten.push(String(e)));
-  await tt.goto(basis + '/bewerken.html?p=k6'); await tt.waitForFunction(() => typeof NAV !== 'undefined' && !document.getElementById('laden'));
-  await pg.bringToFront();
-  await pg.focus('.proj[data-id="k6"] .meer'); await pg.keyboard.press('Delete'); await pg.waitForTimeout(200);
-  ok(!(await record(pg, 'k6')) && (await kaarten(pg)).length === 6 && /"Garage Postma" verwijderd/.test(await toastTekst(pg)) && await pg.evaluate(() => !document.querySelector('dialog[open]')), 'Delete verwijdert meteen (geen vraag), met "Ongedaan maken" in de melding');
-  ok(await pg.evaluate(() => document.activeElement && document.activeElement.classList.contains('meer')), 'na verwijderen staat de focus op het volgende project');
-  await shot('verwijderd');
-  await tt.waitForTimeout(300);
-  ok(await tt.evaluate(() => Bewaren.verwijderd && document.getElementById('dlgBewaren').open), 'de open tekentafel meldt dat het project is verwijderd');
-  await pg.click('#tTerug'); await pg.waitForTimeout(300);
-  r = await record(pg, 'k6');
-  ok(r && r.stempel === 's6' && (await kaarten(pg))[0] === 'Garage Postma', 'ongedaan maken zet het project precies terug, op zijn plek');
-  ok(await tt.evaluate(() => !Bewaren.verwijderd && !document.getElementById('dlgBewaren').open && !Bewaren.fout), 'de open tekentafel werkt gewoon verder na ongedaan maken');
+  // tekentafel open; project naar de prullenbak; terugzetten: de tekentafel werkt gewoon verder en bewaart
+  const tt = await openTekentafel(ctx, basis, 'k6', pagefouten);
+  await pg.bringToFront(); await pg.click('.proj[data-id="k6"] .pmeta'); await pg.keyboard.press('Delete'); await wacht(pg, 300);
+  ok(await tt.evaluate(() => Bewaren.verwijderd && document.getElementById('dlgBewaren').open && /prullenbak/.test(document.getElementById('dlgBewaren').textContent)), 'de open tekentafel meldt: naar de prullenbak, terugzetten kan');
   await tt.evaluate(() => { DATA.parts[0].name = 'Werkplaats Noord'; markDirty(); return Bewaren.nu(); });
-  ok((await record(pg, 'k6')).data.parts[0].name === 'Werkplaats Noord', 'en bewaart daarna weer');
-  // ongedaan maken weigert als het project intussen elders is gewijzigd
-  await pg.reload(); await pg.waitForTimeout(200);
-  await pg.click('.proj[data-id="k6"] .meer'); await pg.click('.pmenu [data-a="naam"]'); await pg.waitForTimeout(80); await pg.keyboard.press('Control+a'); await pg.keyboard.type('Garage Postma & Zn'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(500);
-  await tt.waitForFunction(() => typeof NAV !== 'undefined' && !document.getElementById('laden') && DATA.settings.bedrijf === 'Garage Postma & Zn', null, { timeout: 8000 });
-  ok(true, 'tekentafel zonder eigen wijzigingen laadt de nieuwe naam stil');
-  await tt.evaluate(() => { DATA.parts[0].name = 'Werkplaats Zuid'; markDirty(); return Bewaren.nu(); });
-  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(150);
-  ok((await record(pg, 'k6')).naam === 'Garage Postma & Zn' && /intussen gewijzigd/.test(await toastTekst(pg)), 'ongedaan maken overschrijft geen werk uit een ander tabblad');
+  ok(!!(await ruw(pg, 'k6')).prullenbak && (await ruw(pg, 'k6')).data.parts[0].name === 'Werkplaats', 'de tekentafel bewaart niet over een project in de prullenbak heen');
+  await pg.click('#tTerug'); await wacht(pg, 300);
+  ok(await tt.evaluate(() => !Bewaren.verwijderd && !document.getElementById('dlgBewaren').open), 'na ongedaan maken werkt de tekentafel gewoon verder');
+  await tt.evaluate(() => { markDirty(); return Bewaren.nu(); });
+  ok((await record(pg, 'k6')).data.parts[0].name === 'Werkplaats Noord', 'en bewaart weer');
   await tt.close();
+  // een tekentafel openen van een project in de prullenbak: naar de prullenbak met uitleg
+  const t2 = await ctx.newPage(); await t2.goto(basis + '/bewerken.html?p=k8'); await t2.waitForURL(/index\.html|\/$/); await wacht(t2, 400);
+  ok(await t2.evaluate(() => document.getElementById('kopTekst').textContent === 'Prullenbak' && /staat in de prullenbak/.test(document.getElementById('startToast').textContent)), 'project uit de prullenbak openen: je komt in de prullenbak, met uitleg');
+  await t2.close();
 
-  // Delete in het zoekveld wist tekst, geen project
-  await pg.fill('#zoek', 'ab'); await pg.keyboard.press('Backspace'); ok((await kaarten(pg)).length >= 1 && !!(await record(pg, 'k0')), 'Backspace in het zoekveld verwijdert geen project');
+  // (5) een tweede startscherm ververst vanzelf; handelen op een project dat intussen weg is: dat wordt gezegd
+  const p2 = await ctx.newPage(); p2.on('pageerror', e => pagefouten.push(String(e))); await p2.goto(basis + '/index.html'); await wacht(p2, 250);
+  await pg.bringToFront(); await pg.click('.proj[data-id="k5"] .pmeta'); await pg.keyboard.press('Delete'); await wacht(pg, 400);
+  ok(!(await p2.$('.proj[data-id="k5"]')) && await p2.evaluate(() => document.getElementById('bBak').textContent === 'Prullenbak (2)'), 'ander startscherm ververst vanzelf na verwijderen');
+  await pg.click('.proj[data-id="k4"] .meer'); await pg.click('.pmenu [data-a="naam"]'); await wacht(pg, 80); await pg.keyboard.press('Control+a'); await pg.keyboard.type('Hal 2 Logistiek BV'); await pg.keyboard.press('Enter'); await wacht(pg, 400);
+  ok(await p2.textContent('.proj[data-id="k4"] .pnaam') === 'Hal 2 Logistiek BV', 'ander startscherm toont de nieuwe naam');
+  // zonder bericht weg (bijv. een ander apparaat later): het startscherm zegt het als je er iets mee doet
+  await p2.evaluate(() => new Promise(res => { const r = indexedDB.open('spirix-plattegrond', 1); r.onsuccess = () => { const t = r.result.transaction('projecten', 'readwrite'); t.objectStore('projecten').delete('k3'); t.oncomplete = () => { r.result.close(); res(); }; }; }));
+  await p2.click('.proj[data-id="k3"] .meer'); await p2.click('.pmenu [data-a="naam"]'); await wacht(p2, 200);
+  ok(/intussen definitief verwijderd/.test(await toastTekst(p2)) && !(await p2.$('.proj[data-id="k3"]')) && !(await p2.$('input.hernoem')), 'een project dat intussen weg is: melding en de kaart verdwijnt');
+  await p2.close();
+
+  // (4) tekentafel met eigen wijzigingen + op het startscherm naam en status veranderd: "Mijn versie bewaren" houdt naam en status
+  const t3 = await openTekentafel(ctx, basis, 'k0', pagefouten);
+  await t3.evaluate(() => { pushUndo(); DATA.parts[0].symbols.push({ id: 'yX', t: 'brandblusser', x: 600, y: 600 }); markDirty(); });
+  await pg.bringToFront();
+  await pg.click('.proj[data-id="k0"] .meer'); await pg.click('.pmenu [data-a="naam"]'); await wacht(pg, 80); await pg.keyboard.press('Control+a'); await pg.keyboard.type('Bakkerij De Vries – filiaal'); await pg.keyboard.press('Enter'); await wacht(pg, 200);
+  await pg.click('.proj[data-id="k0"] [data-a="status"]'); await wacht(pg, 80); await pg.check('#dlgStatus input[value="vastgesteld"]'); await pg.fill('#stVersie', '5'); await pg.click('#stKnop'); await wacht(pg, 200);
+  await t3.evaluate(() => Bewaren.nu()); await wacht(t3, 300);
+  const vraagT = await t3.evaluate(() => { const d = document.getElementById('dlgBewaren'); return d && d.open ? d.textContent : ''; });
+  ok(/ander tabblad/.test(vraagT), 'tekentafel: conflict wordt gevraagd (de status is elders veranderd)');
+  await t3.click('#dlgBewaren button:has-text("Mijn versie bewaren")'); await wacht(t3, 400);
+  r = await record(pg, 'k0');
+  ok(r.naam === 'Bakkerij De Vries – filiaal' && r.data.settings.revisie.status === 'vastgesteld' && r.data.settings.revisie.versie === 5 && r.data.parts[0].symbols.some(y => y.id === 'yX'), '"Mijn versie bewaren": tekening van de tekentafel, naam en status van het startscherm', { naam: r.naam, rev: r.data.settings.revisie });
+  ok(await t3.evaluate(() => /Vastgesteld/.test(document.getElementById('statusKnop').textContent) && /v5/.test(document.getElementById('statusKnop').textContent)), 'de tekentafel toont daarna de status van het startscherm');
+  await t3.close();
+
+  // ongedaan maken weigert als het project intussen elders is gewijzigd
+  await pg.reload(); await wacht(pg, 250);
+  await pg.click('.proj[data-id="k6"] .meer'); await pg.click('.pmenu [data-a="naam"]'); await wacht(pg, 80); await pg.keyboard.press('Control+a'); await pg.keyboard.type('Garage Postma & Zn'); await pg.keyboard.press('Enter'); await wacht(pg, 200);
+  const t4 = await openTekentafel(ctx, basis, 'k6', pagefouten);
+  await t4.evaluate(() => { DATA.parts[0].name = 'Werkplaats Zuid'; markDirty(); return Bewaren.nu(); });
+  ok((await record(pg, 'k6')).naam === 'Garage Postma & Zn', 'bewaren in de tekentafel laat de projectnaam van het startscherm staan');
+  await t4.close(); await pg.bringToFront();
+  await pg.click('.proj[data-id="k6"] .pmeta'); await pg.keyboard.press('Control+z'); await wacht(pg, 150);
+  ok((await record(pg, 'k6')).naam === 'Garage Postma & Zn' && /intussen gewijzigd/.test(await toastTekst(pg)), 'ongedaan maken overschrijft geen werk uit een ander tabblad');
+
+  // Backspace in het zoekveld wist tekst, geen project
+  await pg.fill('#zoek', 'ab'); await pg.keyboard.press('Backspace'); ok(!(await record(pg, 'k0')).prullenbak, 'Backspace in het zoekveld verwijdert geen project');
   await pg.fill('#zoek', '');
-  // alles weg: lege toestand terug, en ongedaan maken brengt de lijst terug
-  for (const id of ['k0', 'k1']){ await pg.focus(`.proj[data-id="${id}"] .meer`); await pg.keyboard.press('Delete'); await pg.waitForTimeout(120); }
-  ok((await kaarten(pg)).length === 5, 'meerdere projecten na elkaar verwijderen');
-  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(120); await pg.keyboard.press('Control+z'); await pg.waitForTimeout(150);
-  ok(!!(await record(pg, 'k0')) && !!(await record(pg, 'k1')) && (await kaarten(pg)).length === 7, 'twee keer Ctrl+Z brengt beide terug');
+  // prullenbak leegmaken: met een vraag
+  await pg.click('#bBak'); await wacht(pg, 150); await pg.click('#bLeegmaken'); await wacht(pg, 80);
+  ok(await pg.evaluate(() => document.getElementById('dlgMelding').open && /definitief verwijderen/.test(document.getElementById('mTekst').textContent)), 'Prullenbak leegmaken vraagt eerst');
+  await pg.click('#mJa'); await wacht(pg, 250);
+  ok(!(await ruw(pg, 'k8')) && !(await ruw(pg, 'k5')) && await pg.evaluate(() => document.getElementById('bBak').hidden && document.getElementById('kopTekst').textContent === 'Projecten'), 'leeg: terug naar de projecten, knop Prullenbak weg');
   ok(pagefouten.length === 0, 'geen fouten in de pagina', pagefouten);
   await ctx.close();
 }
+function Revisie_concept(r){ const v = r.data.settings.revisie || {}; return v.status !== 'vastgesteld' && !v.versie; }
 
 (async () => {
   const srv = await startServer();

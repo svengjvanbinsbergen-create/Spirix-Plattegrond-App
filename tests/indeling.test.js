@@ -158,7 +158,7 @@ async function scenario(br, basis, W, H, shots){
   b = await blok('noord');
   ok(b.x === 102 && b.y === 109, 'pijltjes: 1 mm per tik, met Shift 10 mm', b);
   ok(await undo() === u0 + 1, 'een reeks pijltjestikken is één stap in Ongedaan maken', { u: await undo(), u0 });
-  ok(await pg.evaluate(() => /102 , 109 mm/.test(document.getElementById('bwPos').textContent)), 'de plek in het paneel loopt mee');
+  ok(await pg.evaluate(() => document.getElementById('bwX').value === '102' && document.getElementById('bwY').value === '109'), 'de velden X en Y in het paneel lopen mee');
   await shot('pijltjes');
   await pg.waitForTimeout(1100); await pg.keyboard.press('ArrowLeft');
   ok(await undo() === u0 + 2, 'na een pauze is een nieuwe tik een nieuwe stap');
@@ -186,6 +186,50 @@ async function scenario(br, basis, W, H, shots){
     b = await blok('noord'); ok(dicht(b.x + b.w / 2, W0 / 2), 'ingezoomd: 3 schermpixels naast het midden kleeft nog', b); }
   await shot('ingezoomd');
 
+  // velden X, Y, B, H (mm): typen zet het blok, binnen het blad; elke wijziging is een stap in Ongedaan maken
+  await pg.evaluate(() => { const b = BLAD.sjabloon(false).blokken.find(x => x.type === 'noord'); b.x = 100; b.y = 100; b.w = 20; b.h = 20; BLAD.zoom.actie('fit'); });
+  await pg.waitForTimeout(50); p = await midden(await blok('noord')); await pg.mouse.click(p[0], p[1]);
+  u0 = await undo();
+  await pg.fill('#bwX', '50.5'); await pg.press('#bwX', 'Enter');
+  await pg.fill('#bwW', '30'); await pg.press('#bwW', 'Enter');
+  b = await blok('noord'); ok(b.x === 50.5 && b.w === 30 && await undo() === u0 + 2, 'X en B typen: blok verschuift en wordt breder (twee stappen)', b);
+  await pg.fill('#bwY', '9999'); await pg.press('#bwY', 'Enter');
+  b = await blok('noord'); ok(dicht(b.y, H0 - b.h), 'Y te groot: het blok blijft op het blad', b);
+  await pg.fill('#bwH', '1'); await pg.press('#bwH', 'Enter');
+  b = await blok('noord'); ok(b.h === 4, 'H kleiner dan het minimum: 4 mm', b);
+  await pg.fill('#bwW', '9999'); await pg.press('#bwW', 'Enter');
+  b = await blok('noord'); ok(dicht(b.x + b.w, W0), 'B te groot: tot de rand van het blad', b);
+  await pg.keyboard.press('ArrowLeft'); b = await blok('noord'); ok(dicht(b.x + b.w, W0), 'pijltjes in een maatveld veranderen het getal, niet (ook) het blok', b);
+  await pg.evaluate(() => document.activeElement.blur());
+  for (let i = 0; i < 5; i++) await pg.keyboard.press('Control+z');
+  b = await blok('noord'); ok(b.x === 100 && b.y === 100 && b.w === 20 && b.h === 20, 'vijf keer Ctrl+Z: alles van de velden terug', b);
+
+  // Esc: eerst het blok loslaten, de tweede Esc sluit het afdrukscherm
+  p = await midden(await blok('noord')); await pg.mouse.click(p[0], p[1]); await pg.evaluate(() => document.activeElement.blur());
+  await pg.keyboard.press('Escape');
+  ok(await pg.evaluate(() => !document.getElementById('printView').hidden && !document.querySelector('#pvPages .bb.sel')), 'Esc laat eerst het gekozen blok los (afdrukscherm blijft open)');
+  await pg.keyboard.press('Escape');
+  ok(await pg.evaluate(() => document.getElementById('printView').hidden), 'nog een Esc sluit het afdrukscherm');
+
+  // Ctrl+Z op de tekentafel, terwijl de laatste stap een indelingsstap was: niet stil, maar het blad openen met uitleg
+  await pg.evaluate(() => { openPrint('part'); }); await pg.waitForSelector('#pvPages .pv-wrap');
+  if (!(await pg.evaluate(() => BLAD.bewerken))) await pg.click('#bwKnop');
+  p = await midden(await blok('noord')); await pg.mouse.click(p[0], p[1]); await pg.evaluate(() => document.activeElement.blur());
+  await pg.keyboard.press('Shift+ArrowRight'); const na10 = (await blok('noord')).x;
+  await pg.click('#pvBack'); await pg.waitForTimeout(100);
+  await pg.evaluate(() => { const d = document.querySelector('dialog[open]'); if (d) d.close(); document.activeElement.blur(); });
+  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(150);
+  const zt = await pg.evaluate(() => ({ open: !document.getElementById('printView').hidden, bw: BLAD.bewerken, m: (document.getElementById('bwMelding') || {}).textContent || '' }));
+  b = await blok('noord');
+  ok(b.x === na10 - 10 && zt.open && zt.bw && /indeling van het afdrukblad/.test(zt.m), 'Ctrl+Z op de tekentafel na een indelingsstap: het blad gaat open met uitleg', { x: b.x, na10, zt });
+  await shot('ongedaan-indeling-vanaf-tekentafel');
+  await pg.click('#bwKnop'); await pg.click('#pvBack');
+
+  // een oude tekenstap van vóór het eerste openen van het blad ongedaan maken: de indeling blijft (wordt niet opnieuw standaard)
+  const ids0 = JSON.stringify(await T());
+  await pg.evaluate(() => { const o = JSON.parse(snapshot()); delete o.s.blad; o.p[0].symbols = []; undoStack.push(JSON.stringify(o)); });
+  await pg.evaluate(() => document.activeElement.blur()); await pg.keyboard.press('Control+z'); await pg.waitForTimeout(150);
+  ok(JSON.stringify(await T()) === ids0 && await pg.evaluate(() => P().symbols.length === 0 && document.getElementById('printView').hidden), 'Ctrl+Z van een tekenstap van vóór het blad: tekening terug, indeling van het blad blijft staan');
   ok(pagefouten.length === 0, 'geen fouten in de pagina', pagefouten);
   await ctx.close();
 }

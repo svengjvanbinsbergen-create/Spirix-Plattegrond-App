@@ -976,7 +976,7 @@ function renderProps(){
     <label class="check"><input type="checkbox" id="pChecked" ${p.checked?'checked':''}> <span>Gecontroleerd tijdens rondgang${p.checked?`<br><span class="muted">op ${esc(p.checked)}</span>`:''}</span></label>
     <button class="btn danger" id="pDelPart" style="margin-top:8px">Gebouwdeel verwijderen…</button>
   </div>
-  ${p.checked?'':`<div class="sec" style="padding:8px 14px"><p class="note warn" style="margin:0;padding:5px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="De symbolen zijn automatisch overgenomen uit de oude plattegrond. Zet Toon oude plattegrond aan om te vergelijken, en loop daarna een rondgang om te controleren of alles nog klopt."><b>Concept</b> · nog niet gecontroleerd tijdens een rondgang</p></div>`}
+  ${p.checked?'':`<div class="sec" style="padding:8px 14px"><p class="note warn" style="margin:0;padding:5px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="De symbolen zijn automatisch overgenomen uit de oude plattegrond. Zet Toon oude plattegrond aan om te vergelijken, en loop daarna een rondgang om te controleren of alles nog klopt."><b>Nog niet gecontroleerd</b> tijdens een rondgang</p></div>`}
   ${wallOverviewHTML(p)}
   ${objOverviewHTML(p)}
   ${fold('locs', `Ophanglocaties (${p.locations.length})`, `

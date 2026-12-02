@@ -195,6 +195,11 @@ function redo(){ if(!redoStack.length) return; const voor=snapshot(); undoStack.
      """function render(){ renderCanvas(); renderProps(); updateHint(); updateSaveState(); if (typeof NAV!=='undefined') NAV.balk(); }"""),
     ("""  tool=t; cv.classList.toggle('hand', t==='hand');""",
      """  tool=t; if (typeof NAV!=='undefined') setTimeout(NAV.balk, 0); cv.classList.toggle('hand', t==='hand');"""),
+
+    # 10. Ronde 5: "Concept" betekent nog maar een ding: de status van het plan (js/status.js). Een gebouwdeel dat nog niet
+    #     tijdens een rondgang is gecontroleerd, heet voortaan zo.
+    ("""><b>Concept</b> · nog niet gecontroleerd tijdens een rondgang</p>""",
+     """><b>Nog niet gecontroleerd</b> tijdens een rondgang</p>"""),
 ]
 
 

@@ -12,9 +12,9 @@ body{min-height:100vh}
 .merk{display:flex;align-items:center;gap:10px}.merk b{display:block;font-size:18px;line-height:1.1}.merk small{color:var(--soft);font-size:12.5px;font-weight:700}
 main{padding:30px 40px 60px}
 .intro{max-width:900px;margin:-8px 0 22px;font-size:14.5px}
-.lijst{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:18px}
+.lijst{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px}
 .proj{display:flex;flex-direction:column;gap:12px;padding:14px}
-.pbeeld{display:block;height:180px;border-radius:16px;overflow:hidden;background:var(--zand);box-shadow:inset 0 0 0 1px var(--line)}
+.pbeeld{display:block;height:150px;border-radius:16px;overflow:hidden;background:var(--zand);box-shadow:inset 0 0 0 1px var(--line)}
 .pbeeld img{width:100%;height:100%;object-fit:contain;background:#fff}
 .geenbeeld{display:grid;place-items:center;height:100%;color:var(--soft);font-weight:700}
 .pinfo h3{font-size:18px;margin:0 0 2px}.pinfo h3 a{color:inherit;text-decoration:none}
@@ -99,3 +99,27 @@ dialog::backdrop{background:rgba(20,26,34,.45)}
 #wCanvas{display:block;touch-action:none}
 .wbezig{position:absolute;left:50%;top:18px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:999px;padding:8px 18px;font-weight:700}
 @media (max-width:820px){.zoek{flex:1 1 100%}.lijstkop .ruimte{display:none}.wbody{grid-template-columns:1fr;grid-template-rows:auto 1fr}.wpaneel{max-height:46vh}.stappen{display:none}.kop{padding:10px 16px}main{padding:22px 16px}.sleepvak.compact{flex-direction:column;text-align:center}.sleepvak.compact .rij{margin:0}}
+
+/* prullenbak, weergave (kaarten of lijst), kaart als keuze */
+.lijstkop .btn.bak,.lijstkop .btn.terug{min-height:40px;font-size:14px;padding:6px 14px}
+.seg{display:inline-flex;background:#fff;border-radius:14px;box-shadow:inset 0 0 0 1.5px #E8DDCD;padding:3px}
+.seg button{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:4px 12px;border-radius:11px;font-weight:700;font-size:14px;color:var(--soft)}
+.seg button[aria-pressed=true]{background:var(--accent-bg);color:var(--accent-ink)}
+.bakkop{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:-4px 0 14px}.bakkop span{flex:1;min-width:240px}
+.proj:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.proj.inbak .pbeeld{opacity:.6}
+.pacties .btn svg{flex:none}
+/* lijstweergave: compacte rijen, veel projecten in beeld */
+.lijst.alslijst{grid-template-columns:1fr;gap:8px}
+.alslijst .proj{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;gap:14px;padding:8px 12px;border-radius:16px}
+.alslijst .pbeeld{height:48px;border-radius:10px}.alslijst .geenbeeld{font-size:0}
+.alslijst .pinfo{display:grid;grid-template-columns:minmax(180px,1.3fr) minmax(150px,1fr) minmax(160px,1.2fr);align-items:center;gap:2px 16px}
+.alslijst .ptitel{grid-column:1}.alslijst .ptitel h3{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alslijst .ptitel .meer{margin:0;order:2}
+.alslijst .pstatus{grid-column:2;grid-row:1;margin:0}
+.alslijst .padres{grid-column:3;grid-row:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alslijst .pmeta{grid-column:1/4;font-size:12px}
+.alslijst .pacties{flex-wrap:nowrap}.alslijst .pacties .btn{min-height:36px;padding:4px 10px}
+.alslijst .pacties .bt{display:none}
+@media (max-width:900px){.alslijst .pinfo{grid-template-columns:1fr}.alslijst .pstatus,.alslijst .padres,.alslijst .pmeta{grid-column:1;grid-row:auto}}
+@media (max-width:700px){.alslijst .proj{grid-template-columns:48px minmax(0,1fr)}.alslijst .pacties{grid-column:1/3;flex-wrap:wrap}.seg button span{display:none}}
