@@ -461,7 +461,8 @@ const BLAD = (() => {
       const vast = sleep.vast && sleep.vast[as];
       if (!vrij && vast != null && gelijk.some(([v]) => Math.abs(v - vast) < 0.01) && Math.abs(vast - pos) <= drempel) k = vast - pos;
       else { let gw = false;
-        if (!vrij) for (const [v] of gelijk){ const d = v - pos; if (Math.abs(d) <= drempel && (k == null || Math.abs(d) < Math.abs(k) - 0.01)){ k = d; gw = true; } }
+        // binnen de kleefafstand gaat gelijke tussenruimte vóór een gewone randlijn (die kleeft alleen als hij er precies op ligt)
+        if (!vrij) for (const [v] of gelijk){ const d = v - pos; if (Math.abs(d) <= drempel && (k == null || !gw && Math.abs(k) > 0.01 || Math.abs(d) < Math.abs(k) - 0.01)){ k = d; gw = true; } }
         sleep.vast = Object.assign(sleep.vast || {}, {[as]: gw ? rond(pos + k) : null}); }
       const v = k != null ? rond(pos + k) : stap(pos);
       return Math.max(0, Math.min(Math.max(0, max - maatV), v));
@@ -810,6 +811,8 @@ const BLAD = (() => {
       if (B.bewerken && !ctrl && !(ev.altKey && ev.shiftKey) && /^Arrow(Left|Right|Up|Down)$/.test(k) && sel){
         const d = ev.altKey ? 0.1 : ev.shiftKey ? 10 : 1, ddx = {ArrowLeft: -d, ArrowRight: d}[k] || 0, ddy = {ArrowUp: -d, ArrowDown: d}[k] || 0;
         if (duwBlok(ddx, ddy)) stop(); return; }
+      // Alt+pijltje zonder gekozen blok: niets doen, maar ook niet de browser terug of vooruit laten gaan (weg van het blad)
+      if (B.bewerken && !ctrl && ev.altKey && /^Arrow(Left|Right|Up|Down)$/.test(k)){ ev.preventDefault(); return; }
     }, true);
     $('#pvBack').addEventListener('click', () => { if (B.bewerken) aanUit(false); });
     document.addEventListener('keydown', ev => {

@@ -248,6 +248,14 @@ async function scenario(br, basis, W, H, shots){
   b = await blok('noord');
   ok(b.x === 140 && b.y === 100, 'rechts naast twee blokken: kleeft op dezelfde tussenruimte (30 mm)', b);
   ok(t.maten.filter(m => m === '= 30 mm').length === 2, 'tijdens slepen: twee maatlabels "= 30 mm"', t.maten);
+  // voorrang: de rand van het blad-midden (138,5 mm, middenlijn) ligt dichterbij dan 140, toch kleeft gelijke ruimte binnen de zone
+  p = await midden(b); t = await sleep(p, await scherm(139 + 10, 110));
+  b = await blok('noord'); ok(b.x === 140, 'gelijke tussenruimte gaat vóór een gewone randlijn vlakbij', b);
+  // Alt+pijltje zonder gekozen blok: de browser gaat niet terug
+  { await pg.evaluate(() => { const x = document.querySelector('#pvPages .bw'); x.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
+    const u1 = pg.url(), h1 = await pg.evaluate(() => history.length); await pg.keyboard.press('Alt+ArrowLeft'); await pg.waitForTimeout(300);
+    ok(pg.url() === u1 && await pg.evaluate(() => !document.getElementById('printView').hidden), 'Alt+pijltje zonder gekozen blok: blijft op het blad (geen Terug)', { u1, nu: pg.url(), h1 });
+    p = await midden(await blok('noord')); await pg.mouse.click(p[0], p[1]); }
   // gelijke tussenruimte houdt vast: over een stuk van minstens 4 schermpixels aan weerszijden blijft hij op 140 mm staan
   { p = await midden(b); const f0 = (await scherm(0, 0))[2], c0 = await scherm(150, 110); await pg.mouse.move(p[0], p[1]); await pg.mouse.down(); const xs = [];
     for (const i of [0, 1, 2, 3, 4, 3, 2, 1, 0, -1, -2, -3, -4]){ await pg.mouse.move(c0[0] + i, c0[1]); xs.push((await blok('noord')).x); }
@@ -255,9 +263,11 @@ async function scenario(br, basis, W, H, shots){
     ok(xs.every(x => x === 140), 'gelijke tussenruimte blijft staan als je ±4 schermpixels doorschuift', { xs, f0 }); b = await blok('noord'); }
   p = await midden(b); t = await sleep(p, await scherm(55.8 + 10, 110));
   b = await blok('noord'); ok(b.x === 55 && t.maten.filter(m => m === '= 5 mm').length === 2, 'tussen twee blokken: precies in het midden, "= 5 mm" aan beide kanten', { b, m: t.maten });
+  await pg.waitForFunction(() => !document.querySelector('#pvPages .bw-gids .gm-gelijk'), null, { timeout: 3000 }).catch(() => {});
   ok((await gelijk()).length === 0, 'na loslaten zijn de labels weg');
   // even groot als een ander blok: dat blok licht op; een greep kleeft aan dezelfde breedte
   p = await midden(await blok('noord')); await pg.mouse.move(p[0], p[1]); await pg.mouse.down(); await pg.mouse.move(p[0] + 5, p[1] + 40, { steps: 3 });
+  await pg.waitForFunction(() => document.querySelectorAll('#pvPages .bw-gids .gz').length >= 2, null, { timeout: 3000 }).catch(() => {});
   const gz = await pg.evaluate(() => [...document.querySelectorAll('#pvPages .bw-gids .gz')].map(e => e.title));
   await pg.mouse.up();
   ok(gz.length === 2 && gz.every(x => /zelfde hoogte/.test(x)), 'blokken met dezelfde hoogte lichten op tijdens slepen', gz);
