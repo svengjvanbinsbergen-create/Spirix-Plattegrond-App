@@ -220,8 +220,13 @@ const OPTIONAL = ['walls','openings','objects','scale','routeWidth','ulAlpha','c
      """      ulInit(p); UL[p.id].push({src:url||rd.result, url}); p._ulv=UL[p.id].length-1;
       p.underlay=url||rd.result; p.ref=url||rd.result; delete p.ulAlpha; if (url) p.underlayUrl=url; else delete p.underlayUrl; p.w=img.naturalWidth; p.h=img.naturalHeight; markDirty(); fit(); render(); };"""),
     # 13. tweetalig blad (NL/EN): "U bevindt zich hier · You are here" en Engelse namen in de legenda (blad.js: legEn)
-    ("""  const fs = SZ()*(ed?0.62:0.95), txt = ed ? o.name : 'U bevindt zich hier';""",
-     """  const fs = SZ()*(ed?0.62:0.95), txt = ed ? o.name : (DATA.settings.engels ? 'U bevindt zich hier · You are here' : 'U bevindt zich hier');"""),
+    ("""  const fs = SZ()*(ed?0.62:0.95), txt = ed ? o.name : 'U bevindt zich hier';
+  const w = fs*0.56*txt.length + fs*1.4, hh = fs*1.75;""",
+     """  // tweetalig: twee regels, "You are here" eronder (iets kleiner, schuin), zodat het label even breed blijft en alles erin past
+  const fs = SZ()*(ed?0.62:0.95), en = !ed && DATA.settings.engels, txt = ed ? o.name : 'U bevindt zich hier';
+  const w = fs*0.56*txt.length + fs*1.4, hh = fs*(en ? 2.85 : 1.75);"""),
+    ("""    <text x="${cx}" y="${cy+fs*0.36}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="${fs}" fill="#fff">${esc(txt)}</text>""",
+     """    ${en ? `<text x="${cx}" y="${cy-fs*0.2}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="${fs}" fill="#fff">${esc(txt)}</text><text x="${cx}" y="${cy+fs*0.95}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="${fs*0.82}" font-style="italic" fill="#fff">You are here</text>` : `<text x="${cx}" y="${cy+fs*0.36}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="${fs}" fill="#fff">${esc(txt)}</text>`}"""),
     ("""  let h = types.map(t=>`<div>${iconSVG(t)}<span>${esc(ICONS[t].n)}</span></div>`).join('');
   h += `<div>${routeLegendSVG()}<span>Vluchtrichting</span></div>`;""",
      """  const en = t => typeof legEn === 'function' ? legEn(t) : '';

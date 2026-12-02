@@ -127,14 +127,26 @@ const BLAD = (() => {
   /* ---------- een blad tekenen ---------- */
   const FONTS = {Arial: 'Arial,Helvetica,sans-serif', Verdana: 'Verdana,Geneva,sans-serif', Nunito: 'Nunito,Arial,sans-serif', Georgia: 'Georgia,serif'};
   /* tweetalig blad (Instellingen van het blad: "Ook in het Engels"): voor internationale medewerkers en bezoekers.
-     Titel, legenda en "U bevindt zich hier · You are here". De teksten (en hun kopjes) blijven zoals je ze schrijft: een Engelse
-     regel erbij zou ze niet meer laten passen; schrijf ze zo nodig zelf tweetalig in Instellingen. */
+     Titel, legenda en "U bevindt zich hier · You are here". De drie standaardteksten (ongeval, brand, ontruiming) krijgen een Engelse kop
+     en een korte Engelse samenvatting, iets kleiner gezet zodat ze in hetzelfde vak passen; een zelf geschreven tekst blijft zoals hij is. */
   const EN = {nooduitgang: 'Emergency exit', uitgang: 'Exit', verzamelplaats: 'Assembly point', noodontgrendeling: 'Emergency door release',
     brandblusser: 'Fire extinguisher', co2: 'CO2 extinguisher', slanghaspel: 'Fire hose reel', blusdeken: 'Fire blanket', brandmelder: 'Fire alarm call point',
     brandweerkluis: 'Fire service key box', ehbo: 'First aid', aed: 'AED (defibrillator)', oogdouche: 'Eye wash', douche: 'Emergency shower', brancard: 'Stretcher',
     afsluiter_gas: 'Gas shut-off', afsluiter_water: 'Water shut-off', elektra: 'Main electrical switch', neon: 'Neon emergency switch', cv: 'Heating emergency switch',
     gas: 'Gas cylinders', zuurstof: 'Oxygen', bhv_knop: 'Emergency alarm button', route: 'Escape route'};
   const engels = () => !!(DATA.settings && DATA.settings.engels);
+  /* de drie standaardteksten in het Engels (kort), alleen zolang de tekst nog de standaardtekst is: wie hem zelf schrijft, schrijft ook de vertaling */
+  const EN_TEKST = {
+    ongeval: {kop: 'IN CASE OF AN ACCIDENT', tekst: 'Press the nearest emergency alarm button, or alert the nearest supervisor or emergency responder (BHV). Call 112: give your name, what happened, the help needed, the number of casualties and the location. Stay with the victim until help arrives.'},
+    brand: {kop: 'IN CASE OF FIRE', tekst: 'Press the nearest emergency alarm button, or alert the nearest supervisor or emergency responder (BHV). Call 112: give your name, what happened, the help needed and the location. Follow the evacuation procedure.'},
+    ontruiming: {kop: 'IN CASE OF EVACUATION', tekst: 'Switch off equipment, close windows and doors. Leave by the safest route, follow instructions and report at the assembly point.'}};
+  const KOPPEN = {ongeval: ['WAT TE DOEN BIJ EEN ONGEVAL', 'BIJ EEN ONGEVAL'], brand: ['WAT TE DOEN BIJ BRAND', 'BIJ BRAND'], ontruiming: ['WAT TE DOEN BIJ ONTRUIMING', 'BIJ ONTRUIMING']};
+  const EN_FACTOR = 0.8;
+  function tweetalig(b){
+    if (!engels() || !EN_TEKST[b.bron]) return null;
+    const S = DATA.settings, t = S.texts && S.texts[b.bron] != null ? S.texts[b.bron] : DEFAULT_TEXTS[b.bron];
+    return String(t).trim() === String(DEFAULT_TEXTS[b.bron]).trim() ? EN_TEKST[b.bron] : null;
+  }
   window.legEn = t => engels() && EN[t] ? ` <i class="en">/ ${esc(EN[t])}</i>` : '';
   function kleurVan(T, c){ return c === 'hoofd' ? T.hoofdkleur : c || ''; }
   function vul(t, p, o, cal){
@@ -164,8 +176,11 @@ const BLAD = (() => {
         const h = cal ? calLegendHTML(p) : legendHTML(p);
         return `<div class="bk-leg" style="grid-template-columns:repeat(${Math.max(1, b.kolommen || 1)},1fr);font-size:${b.grootte || 3.5}mm">${h}</div>`; }
       case 'tekst': {
-        const kop = b.kopTonen !== false && b.kop ? `<h4 style="background:${esc(kleurVan(T, b.kopKleur || 'hoofd'))};color:${esc(b.kopTekstKleur || '#fff')};font-size:${b.kopGrootte || 6.6}mm">${esc(b.kop).replace(/\n/g, '<br>')}</h4>` : '';
-        return `${kop}<div class="t" style="font-size:${b.grootte || 4}mm;columns:${Math.max(1, b.kolommen || 1)}">${textHTML(tekstVan(b))}</div>`; }
+        const en = tweetalig(b), kopEn = en && KOPPEN[b.bron].includes(String(b.kop || '').replace(/\s+/g, ' ').trim().toUpperCase()) ? `${/\n/.test(b.kop) ? '<br>' : ' · '}<span class="en">${en.kop}</span>` : '';   // kop van één regel: Engels erachter
+        const kop = b.kopTonen !== false && b.kop ? `<h4 style="background:${esc(kleurVan(T, b.kopKleur || 'hoofd'))};color:${esc(b.kopTekstKleur || '#fff')};font-size:${b.kopGrootte || 6.6}mm">${esc(b.kop).replace(/\n/g, '<br>')}${kopEn}</h4>` : '';
+        // tweetalig: de standaardtekst krijgt een korte Engelse samenvatting eronder; alles iets kleiner zodat het in hetzelfde vak past
+        const g = (b.grootte || 4) * (en ? EN_FACTOR : 1);
+        return `${kop}<div class="t" style="font-size:${+g.toFixed(2)}mm;columns:${Math.max(1, b.kolommen || 1)}">${textHTML(tekstVan(b))}${en ? `<p class="en-t" lang="en">${esc(en.tekst)}</p>` : ''}</div>`; }
       case 'regel': {
         // geen revisiedatum: geen los woord "Revisie" (een plan uit de vorige versie drukt af zoals het daar deed)
         let t = vul(b.tekst, p, o, cal); if (/^\s*Revisie\s*$/i.test(t) && !Revisie.van(DATA.settings).oud) t = ''; if (b.hoofdletters) t = t.toUpperCase();
@@ -584,7 +599,7 @@ const BLAD = (() => {
       <div class="bw-rij"><div class="seg" id="bwStand"><button data-s="1" class="${T.staand ? 'on' : ''}">Staand</button><button data-s="0" class="${T.staand ? '' : 'on'}">Liggend</button></div></div>
       <div class="bw-rij">${kleurVeld('bwKleur', T.hoofdkleur, 'Hoofdkleur')}
       <label class="bw-f"><span>Lettertype</span><select id="bwFont">${Object.keys(FONTS).map(f => `<option ${f === T.lettertype ? 'selected' : ''}>${f}</option>`).join('')}</select></label></div>
-      ${cal ? '' : `<label class="check bw-en"><input type="checkbox" id="bwEngels" ${engels() ? 'checked' : ''}> <span>Ook in het Engels<br><small class="muted">Titel, legenda en "U bevindt zich hier · You are here", voor wie geen Nederlands leest. De teksten schrijf je zelf (Instellingen).</small></span></label>`}
+      ${cal ? '' : `<label class="check bw-en"><input type="checkbox" id="bwEngels" ${engels() ? 'checked' : ''}> <span>Ook in het Engels<br><small class="muted">Titel, legenda, "You are here" en de standaardteksten (kort), voor wie geen Nederlands leest. Een zelf geschreven tekst vertaal je zelf (Instellingen).</small></span></label>`}
       <p class="muted">Groen is de kleur voor vluchten (NEN-ISO 7010), rood voor brand. Kies je een andere kleur, houd het dan goed leesbaar.</p>
       <label class="bw-f"><span>Blok toevoegen</span><select id="bwNieuw"><option value="">Kies…</option>${Object.entries(NAMEN).filter(([k]) => k !== 'tabel' || cal).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div>`;
     if (b){

@@ -146,10 +146,27 @@ async function open(ctx, basis, id, fouten){
     const blad = () => e.evaluate(() => document.querySelector('#pvPages .page').innerText.replace(/\s+/g, ' '));
     let t = await blad();
     ok(/EVACUATION PLAN/.test(t) && /Emergency exit/.test(t) && /Fire extinguisher/.test(t) && /Escape route/.test(t), 'titel en legenda ook in het Engels', t.slice(0, 300));
-    ok(await e.evaluate(() => [...document.querySelectorAll('#pvPages .page svg text')].some(x => /You are here/.test(x.textContent))), '"U bevindt zich hier · You are here" op de kaart');
+    ok(await e.evaluate(() => [...document.querySelectorAll('#pvPages .page svg text')].some(x => /You are here/.test(x.textContent))), '"U bevindt zich hier" met "You are here" op de kaart');
     ok(await e.evaluate(() => Revisie.van(DATA.settings).status === 'concept'), 'het blad verandert: een vastgesteld plan wordt concept');
     const ov = await e.evaluate(() => document.querySelectorAll('#pvPages .te-veel, #pvPages [data-overloop]').length);
     ok(!/Tekst past niet/.test(await e.evaluate(() => document.getElementById('pvPages').innerText)), 'tweetalig: alle tekst past nog');
+    t = await blad();
+    ok(/IN CASE OF AN ACCIDENT/.test(t) && /IN CASE OF FIRE/.test(t) && /IN CASE OF EVACUATION/.test(t) && /Call 112/.test(t) && /assembly point/.test(t), 'standaardteksten: Engelse kop en korte Engelse tekst', t.slice(0, 600));
+    // in elke standaardindeling past het tweetalige blad, en de plancheck blijft ✓ (geen tekst die wegvalt)
+    const ind = await e.evaluate(async () => { const out = {}, S = DATA.settings, oud = S.blad.ontr;
+      for (const k of ['onder', 'links', 'liggend']){ S.blad.ontr = BLAD.nieuwSjabloon(k, false); renderPrint(); await new Promise(r => setTimeout(r, 150));
+        out[k] = { over: BLAD.overloop(pagesFor(printSel), false).map(f => f.naam), knop: document.getElementById('pcKnop').textContent.trim(), pc: PLANCHECK.punten().map(x => x.tekst), en: (document.querySelector('#pvPages .page').innerText.match(/IN CASE OF/g) || []).length }; }
+      S.blad.ontr = oud; renderPrint(); return out; });
+    ok(Object.values(ind).every(x => !x.over.length && x.en === 3 && !x.pc.some(t => /tekst past/i.test(t))), 'tweetalig past in alle standaardindelingen (onder, links, liggend)', ind);
+    // een zelf geschreven tekst krijgt geen (verkeerde) vertaling
+    const eig = await e.evaluate(async () => { const S = DATA.settings, oud = S.texts && S.texts.brand; S.texts = S.texts || {}; S.texts.brand = 'Eigen brandinstructie.'; renderPrint(); await new Promise(r => setTimeout(r, 100));
+      const t = document.querySelector('#pvPages .page').innerText; S.texts.brand = oud; renderPrint(); return { fire: /IN CASE OF FIRE/.test(t), acc: /IN CASE OF AN ACCIDENT/.test(t) }; });
+    ok(!eig.fire && eig.acc, 'zelf geschreven tekst: geen Engelse standaardtekst erbij', eig);
+    // "You are here" past in het label op de kaart (op twee regels, binnen de achtergrond)
+    const lab = await e.evaluate(() => { const tx = [...document.querySelectorAll('#pvPages .page svg text')].find(x => /You are here/.test(x.textContent)); if (!tx) return null;
+      const g = tx.parentNode, r = g.querySelector('rect'), a = r.getBoundingClientRect(), out = [...g.querySelectorAll('text')].map(x => x.getBoundingClientRect());
+      return out.every(b => b.left >= a.left - 0.5 && b.right <= a.right + 0.5 && b.top >= a.top - 0.5 && b.bottom <= a.bottom + 0.5); });
+    ok(lab === true, '"You are here" valt binnen het label', lab);
     if (shots) await e.screenshot({ path: path.join(shots, 'blad-tweetalig-1440x900.png') });
     await e.evaluate(() => document.activeElement.blur()); await e.keyboard.press('Control+z'); await e.waitForTimeout(200); t = await blad();
     ok(!/EVACUATION PLAN/.test(t) && await e.evaluate(() => !DATA.settings.engels && Revisie.van(DATA.settings).status === 'vastgesteld'), 'Ctrl+Z: weer alleen Nederlands, weer Vastgesteld', { ov });

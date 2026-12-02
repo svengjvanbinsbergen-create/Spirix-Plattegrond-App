@@ -531,8 +531,9 @@ function partInner(p, th, opt){
   return h;
 }
 function ubzhSVG(o, th, ed, isSel){
-  const fs = SZ()*(ed?0.62:0.95), txt = ed ? o.name : (DATA.settings.engels ? 'U bevindt zich hier · You are here' : 'U bevindt zich hier');
-  const w = fs*0.56*txt.length + fs*1.4, hh = fs*1.75;
+  // tweetalig: twee regels, "You are here" eronder (iets kleiner, schuin), zodat het label even breed blijft en alles erin past
+  const fs = SZ()*(ed?0.62:0.95), en = !ed && DATA.settings.engels, txt = ed ? o.name : 'U bevindt zich hier';
+  const w = fs*0.56*txt.length + fs*1.4, hh = fs*(en ? 2.85 : 1.75);
   const pos = o.lab || 'onder'; const off = SZ()*2.2;
   // positie label t.o.v. punt (in paginarichting)
   let bx, by;
@@ -545,7 +546,7 @@ function ubzhSVG(o, th, ed, isSel){
   return `<g data-id="${o.id}" transform="translate(${o.x},${o.y}) rotate(${-th})">
     <path d="M0 0L${ex+nx} ${ey+ny}L${ex-nx} ${ey-ny}Z" fill="#2B3990"/>
     <rect x="${bx}" y="${by}" width="${w}" height="${hh}" fill="#2B3990" ${isSel?'stroke="#1e66f5" stroke-width="8"':''}/>
-    <text x="${cx}" y="${cy+fs*0.36}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="${fs}" fill="#fff">${esc(txt)}</text>
+    ${en ? `<text x="${cx}" y="${cy-fs*0.2}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="${fs}" fill="#fff">${esc(txt)}</text><text x="${cx}" y="${cy+fs*0.95}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="${fs*0.82}" font-style="italic" fill="#fff">You are here</text>` : `<text x="${cx}" y="${cy+fs*0.36}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="${fs}" fill="#fff">${esc(txt)}</text>`}
     ${ed?`<circle r="${SZ()*0.22}" fill="#2B3990" stroke="#fff" stroke-width="4"/>`:''}</g>`;
 }
 function rotBox(w,h,th){ return (th%180===0) ? [0,0,w,h] : [w/2-h/2, h/2-w/2, h, w]; }
