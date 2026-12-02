@@ -1,0 +1,119 @@
+#!/usr/bin/env node
+/* Spirix Plattegrond · test voor de plancheck (NEN-ISO 23601: compleet en leesbaar) en het tweetalige blad (NL/EN).
+   Gebruik:  node tests/plancheck.test.js     (BASIS=http://127.0.0.1:9932 en SHOTS=/pad/naar/map kan ook) */
+'use strict';
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const path = require('path');
+const net = require('net');
+const fs = require('fs');
+
+const MAP = path.resolve(__dirname, '..');
+let fouten = 0, goed = 0;
+function ok(cond, naam, extra){ if (cond){ goed++; console.log('  ok   ' + naam); } else { fouten++; console.log('  FOUT ' + naam + (extra !== undefined ? '  → ' + JSON.stringify(extra) : '')); } }
+
+function vrijePoort(){ return new Promise(res => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); }); }
+async function startServer(){
+  if (process.env.BASIS) return { basis: process.env.BASIS.replace(/\/$/, ''), stop(){} };
+  const poort = await vrijePoort();
+  const pr = spawn('python3', ['-m', 'http.server', String(poort), '--bind', '127.0.0.1'], { cwd: MAP, stdio: 'ignore' });
+  for (let i = 0; i < 50; i++){ try { await new Promise((res, rej) => net.connect(poort, '127.0.0.1').on('connect', function(){ this.end(); res(); }).on('error', rej)); break; } catch(e){ await new Promise(r => setTimeout(r, 100)); } }
+  return { basis: `http://127.0.0.1:${poort}`, stop(){ pr.kill(); } };
+}
+
+async function zaai(ctx, basis){
+  const pg = await ctx.newPage(); await pg.goto(basis + '/index.html');
+  await pg.evaluate(async () => {
+    localStorage.setItem('opg-bekijken', '0'); localStorage.setItem('opg-help-gezien', '1');
+    const muren = d => { d.walls = { nodes: [{ id: 'a', x: 100, y: 100 }, { id: 'b', x: 1500, y: 100 }, { id: 'c', x: 1500, y: 900 }, { id: 'd', x: 100, y: 900 }], segs: [{ id: 's1', a: 'a', b: 'b', t: 18 }, { id: 's2', a: 'b', b: 'c', t: 18 }, { id: 's3', a: 'c', b: 'd', t: 18 }, { id: 's4', a: 'd', b: 'a', t: 18 }] }; };
+    // leeg: alleen een ophanglocatie
+    const d1 = nieuwDeel({ id: 'dl', name: 'Hal', w: 1600, h: 1000, ulAlpha: false }); muren(d1); d1.rev = '';
+    d1.locations = [{ id: 'o1', name: 'Kantine', x: 400, y: 500, rot: 0, lab: 'onder' }];
+    const a = leegProjectData('Leeg BV', 'Weg 1'); a.parts = [d1];
+    await Opslag.bewaar({ id: 'leeg', schema: 2, naam: 'Leeg BV', adres: '', gemaakt: new Date().toISOString(), data: a });
+    // compleet en vastgesteld
+    const d2 = nieuwDeel({ id: 'dk', name: 'Hal', w: 1600, h: 1000, ulAlpha: false, rev: '01-12-2026' }); muren(d2);
+    d2.locations = [{ id: 'o2', name: 'Kantine', x: 400, y: 500, rot: 0, lab: 'onder' }];
+    d2.symbols = [{ id: 'y1', t: 'nooduitgang', x: 1500, y: 500, dir: 0 }, { id: 'y2', t: 'brandblusser', x: 700, y: 300 }, { id: 'y3', t: 'brandmelder', x: 760, y: 300 }, { id: 'y4', t: 'verzamelplaats', x: 1560, y: 950 }];
+    d2.routes = [{ id: 'r1', pts: [[420, 500], [1480, 500]] }];
+    const b = leegProjectData('Compleet BV', 'Weg 2'); b.parts = [d2]; Revisie.kies(b, { vast: true, datum: '2026-12-01', versie: 1, door: 'QHSE' });
+    await Opslag.bewaar({ id: 'compleet', schema: 2, naam: 'Compleet BV', adres: '', gemaakt: new Date().toISOString(), data: b });
+  });
+  await pg.close();
+}
+async function open(ctx, basis, id, fouten){
+  const pg = await ctx.newPage(); pg.on('pageerror', e => fouten.push(id + ': ' + e));
+  await pg.goto(basis + '/bewerken.html?p=' + id);
+  await pg.waitForFunction(() => typeof PLANCHECK !== 'undefined' && !document.getElementById('laden'));
+  await pg.evaluate(() => { window.print = () => { window._geprint = (window._geprint || 0) + 1; }; if (!document.getElementById('home').hidden) setMode('ontr'); document.querySelectorAll('dialog[open]').forEach(d => d.close()); });
+  await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap'); await pg.waitForTimeout(150);
+  return pg;
+}
+
+(async () => {
+  const srv = await startServer(), shots = process.env.SHOTS || '';
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const br = await chromium.launch(), pfout = [];
+  try {
+    const ctx = await br.newContext({ viewport: { width: 1440, height: 900 } });
+    await zaai(ctx, srv.basis);
+    console.log('== plancheck: een plan met alleen een ophanglocatie');
+    let e = await open(ctx, srv.basis, 'leeg', pfout);
+    const knop = () => e.evaluate(() => { const b = document.getElementById('pcKnop'); return b && !b.hidden ? b.textContent.replace(/\s+/g, ' ').trim() : null; });
+    let k = await knop(); ok(/^Plancheck \d+$/.test(k), 'knop "Plancheck" met het aantal punten in het afdrukscherm', k);
+    const tekst = await e.evaluate(() => PLANCHECK.punten().map(x => x.ernst + ': ' + x.tekst));
+    for (const [re, naam] of [[/^fout: Hal: geen nooduitgang/, 'nooduitgang ontbreekt (fout)'], [/^fout: Hal: geen vluchtroute/, 'vluchtroute ontbreekt (fout)'], [/geen brandblusser/, 'blusmiddel'], [/geen handmelder/, 'handmelder'], [/verzamelplaats/, 'verzamelplaats'], [/revisiedatum/, 'revisiedatum']])
+      ok(tekst.some(t => re.test(t)), 'plancheck meldt: ' + naam, tekst);
+    await e.click('#pvGo'); await e.waitForTimeout(150);
+    ok(await e.evaluate(() => document.getElementById('dlgPast').open), 'een concept: eerst de conceptvraag');
+    await e.click('#pastKnoppen button:has-text("Toch afdrukken")'); await e.waitForTimeout(150);
+    let d = await e.evaluate(() => { const d = document.getElementById('dlgPlancheck'); return d && d.open ? d.innerText : ''; });
+    ok(/Toch afdrukken/.test(d) && /ontbreken/.test(d) && !(await e.evaluate(() => window._geprint)), 'daarna de plancheck, nog niet afgedrukt');
+    if (shots) await e.screenshot({ path: path.join(shots, 'plancheck-venster-1440x900.png') });
+    // Laat zien: terug naar de tekentafel, ophanglocatie gekozen
+    await e.click('#dlgPlancheck [data-pc]'); await e.waitForTimeout(200);
+    ok(await e.evaluate(() => document.getElementById('printView').hidden), '"Laat zien" gaat terug naar de tekentafel');
+    // de vluchtroute die niet bij de ophanglocatie begint
+    await e.evaluate(() => { const p = P(); p.symbols.push({ id: 'u1', t: 'nooduitgang', x: 1500, y: 500, dir: 0 }); p.routes.push({ id: 'r9', pts: [[1200, 300], [1480, 500]] }); markDirty(); });
+    await e.evaluate(() => openPrint('part')); await e.waitForTimeout(150);
+    let pnt = await e.evaluate(() => PLANCHECK.punten());
+    const ver = pnt.find(x => x.loc === 'o1' && /dichtstbijzijnde vluchtroute ligt \d+ m/.test(x.tekst));
+    ok(!!ver, 'ophanglocatie zonder route in de buurt: "dichtstbijzijnde vluchtroute ligt N m"', pnt.map(x => x.tekst));
+    await e.evaluate(() => { P().routes.push({ id: 'r8', pts: [[300, 300], [350, 300]] }); markDirty(); }); await e.evaluate(() => openPrint('part')); await e.waitForTimeout(150);
+    pnt = await e.evaluate(() => PLANCHECK.punten());
+    ok(pnt.some(x => /komt niet uit bij een \(nood\)uitgang/.test(x.tekst) && x.ids.includes('r8')), 'een route die nergens bij een uitgang uitkomt', pnt.map(x => x.tekst));
+    // leesbaarheid: kleine symbolen op A4
+    await e.evaluate(() => { DATA.settings.iconSize = 30; }); await e.click('#pvPaper [data-p="A4"]'); await e.waitForTimeout(150);
+    pnt = await e.evaluate(() => PLANCHECK.punten());
+    const lees = pnt.find(x => x.maat);
+    ok(lees && /symbolen komen \d+,\d mm groot op papier \(A4\)/.test(lees.tekst), 'leesbaarheid: symboolmaat in mm op papier, met advies', lees && lees.tekst);
+    await e.click('#pvPaper [data-p="A3"]'); await e.evaluate(() => { DATA.settings.iconSize = 56; renderPrint(); }); await e.waitForTimeout(100);
+    await e.close();
+
+    console.log('== plancheck: een compleet plan');
+    e = await open(ctx, srv.basis, 'compleet', pfout);
+    k = await knop(); pnt = await e.evaluate(() => PLANCHECK.punten());
+    ok(k === 'Plancheck ✓' && pnt.length === 0, 'compleet plan: Plancheck ✓, geen punten', { k, pnt: pnt.map(x => x.tekst) });
+    await e.click('#pvGo'); await e.waitForTimeout(150);
+    ok(await e.evaluate(() => window._geprint === 1 && !(document.getElementById('dlgPlancheck') || {}).open), 'compleet en vastgesteld: Afdrukken drukt meteen af');
+    if (shots) await e.screenshot({ path: path.join(shots, 'plancheck-compleet-1440x900.png') });
+
+    console.log('== tweetalig blad (NL/EN)');
+    await e.click('#bwKnop'); await e.waitForTimeout(150);
+    await e.check('#bwEngels'); await e.waitForTimeout(200);
+    const blad = () => e.evaluate(() => document.querySelector('#pvPages .page').innerText.replace(/\s+/g, ' '));
+    let t = await blad();
+    ok(/EVACUATION PLAN/.test(t) && /Emergency exit/.test(t) && /Fire extinguisher/.test(t) && /Escape route/.test(t), 'titel en legenda ook in het Engels', t.slice(0, 300));
+    ok(await e.evaluate(() => [...document.querySelectorAll('#pvPages .page svg text')].some(x => /You are here/.test(x.textContent))), '"U bevindt zich hier · You are here" op de kaart');
+    ok(await e.evaluate(() => Revisie.van(DATA.settings).status === 'concept'), 'het blad verandert: een vastgesteld plan wordt concept');
+    const ov = await e.evaluate(() => document.querySelectorAll('#pvPages .te-veel, #pvPages [data-overloop]').length);
+    ok(!/Tekst past niet/.test(await e.evaluate(() => document.getElementById('pvPages').innerText)), 'tweetalig: alle tekst past nog');
+    if (shots) await e.screenshot({ path: path.join(shots, 'blad-tweetalig-1440x900.png') });
+    await e.evaluate(() => document.activeElement.blur()); await e.keyboard.press('Control+z'); await e.waitForTimeout(200); t = await blad();
+    ok(!/EVACUATION PLAN/.test(t) && await e.evaluate(() => !DATA.settings.engels && Revisie.van(DATA.settings).status === 'vastgesteld'), 'Ctrl+Z: weer alleen Nederlands, weer Vastgesteld', { ov });
+    await e.close();
+    ok(pfout.length === 0, 'geen fouten in de pagina', pfout);
+  } finally { await br.close(); srv.stop(); }
+  console.log(`\n${goed} goed, ${fouten} fout`);
+  process.exit(fouten ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

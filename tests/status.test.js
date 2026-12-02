@@ -177,13 +177,17 @@ async function scenario(br, basis, W, H, shots){
   await pg.keyboard.press('Control+p'); await pg.waitForTimeout(150);
   ok(await pg.evaluate(() => document.getElementById('dlgPast').open), 'Ctrl+P vraagt het ook');
   await pg.click('#pastKnoppen button:has-text("Toch afdrukken")'); await pg.waitForTimeout(150);
+  // daarna de plancheck (dit testplan heeft geen nooduitgang en geen vluchtroute)
+  ok(await pg.evaluate(() => (document.getElementById('dlgPlancheck') || {}).open), 'na de conceptvraag: de plancheck (er ontbreekt iets)');
+  await pg.click('#dlgPlancheck [data-toch]'); await pg.waitForTimeout(150);
   ok(await pg.evaluate(() => window.__afgedrukt) === 1, 'Toch afdrukken: afgedrukt (met CONCEPT)');
   await pg.click('#pvBack');
   await pg.click('#statusKnop'); await pg.check('#dlgStatusEd input[value=vastgesteld]'); await pg.fill('#seDatum', '2026-12-02'); await pg.click('#seKnop'); await pg.waitForTimeout(150);
   ok(/^Vastgesteld v6$/.test(await pil(pg)), 'vastgesteld als versie 6');
   await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap');
   await pg.click('#pvGo'); await pg.waitForTimeout(150);
-  ok(await pg.evaluate(() => !document.getElementById('dlgPast').open && window.__afgedrukt === 2), 'vastgesteld: afdrukken zonder vraag');
+  if (await pg.evaluate(() => (document.getElementById('dlgPlancheck') || {}).open)){ await pg.click('#dlgPlancheck [data-toch]'); await pg.waitForTimeout(150); }
+  ok(await pg.evaluate(() => !document.getElementById('dlgPast').open && window.__afgedrukt === 2), 'vastgesteld: afdrukken zonder conceptvraag');
   // Ctrl+Z in het afdrukvoorbeeld werkt op de indeling; zonder indelingsstap zegt het hoe je de tekening ongedaan maakt
   await pg.click('#pvBack');
   await pg.evaluate(() => { pushUndo(); P().symbols.push({ id: 'y11', t: 'brandblusser', x: 900, y: 400 }); markDirty(); render(); }); await pg.waitForTimeout(150);

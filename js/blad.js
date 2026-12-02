@@ -694,10 +694,12 @@ const BLAD = (() => {
     if (k === 'vast' && typeof STATUS !== 'undefined') STATUS.venster();   // eslint-disable-line no-undef
     return k === 'toch';
   }
+  // daarna de plancheck (plancheck.js): ontbreekt er iets of is het niet leesbaar, dan eerst dat laten zien
+  const plancheck = async () => typeof PLANCHECK === 'undefined' || PLANCHECK.magAfdrukken();   // eslint-disable-line no-undef
   async function magAfdrukken(){
     if (!await conceptVraag()) return false;
     const cal = isCal(), fout = overloop(pagesFor(printSel), cal);
-    if (!fout.length) return true;
+    if (!fout.length) return plancheck();
     const T = sjabloon(cal), oud = oudeStandaard(T);
     const k = await vraag(`<p style="margin:0 0 10px;line-height:1.45"><b>Niet alle tekst past op het blad.</b> Wat niet past, valt weg op de afdruk en in de PDF:</p>
       <ul style="margin:0 0 10px;padding-left:20px;line-height:1.5">${fout.map(f => `<li>${esc(f.naam)}</li>`).join('')}</ul>
@@ -711,7 +713,7 @@ const BLAD = (() => {
       const nog = overloop(pagesFor(printSel), cal);
       melding(nog.length ? 'Standaardindeling toegepast, maar nog niet alle tekst past (rood omrand).' : 'Standaardindeling toegepast: alle tekst past. Bekijk het blad en druk dan af.');
     }
-    return k === 'toch';
+    return k === 'toch' && plancheck();
   }
   function aanUit(aan){
     B.bewerken = !!aan; document.getElementById('printView').classList.toggle('bw-aan', B.bewerken);
