@@ -12,7 +12,7 @@ Ontruimingsplattegronden en calamiteitenplattegronden voor de brandweer maken en
 | Pad | Wat |
 | --- | --- |
 | `index.html`, `js/start.js` | Startscherm: projecten zoeken en sorteren (ook op status), groeperen per klant (kopjes dichtklappen), helemaal met het toetsenbord, snel met 100+ projecten (voorbeelden laden pas als ze in beeld komen), kaarten of lijst, status (concept / vastgesteld met datum, versie en door wie), projectnaam wijzigen, dupliceren, reservekopie, prullenbak (30 dagen; terugzetten of definitief verwijderen); ververst vanzelf als een ander tabblad iets bewaart |
-| `js/inlezen.js`, `js/herkennen.js`, `js/dxf.js` | Plattegrond inlezen en muren herkennen |
+| `js/inlezen.js`, `js/herkennen.js`, `js/dxf.js` | Plattegrond inlezen (vergrootglas bij hoek- en schaalpunten, randen verschuiven, schaalpunten verslepen) en muren herkennen |
 | `bewerken.html`, `js/laden.js` | Tekentafel laden en automatisch bewaren |
 | `js/editor.js` | De tekentafel (gemaakt uit het prototype met `tools/maak_editor.py`; niet met de hand wijzigen) |
 | `tools/editor_reparaties.py` | Reparaties bovenop het prototype; `maak_editor.py` past ze als laatste toe (los: `python3 tools/editor_reparaties.py js/editor.js`) |
@@ -21,7 +21,7 @@ Ontruimingsplattegronden en calamiteitenplattegronden voor de brandweer maken en
 | `js/opslag.js` | Opslag (IndexedDB), migratie (projectnaam los van de bedrijfsnaam), en `Revisie`: de status van het plan (één bron voor startscherm, tekentafel en blad) |
 | `js/status.js` | Status van het plan in de tekentafel: label bovenaan, venster, en een wijziging aan een vastgesteld plan maakt het weer concept (volgende versie) |
 | `tests/navigatie.test.js` | Playwright-test voor zoomen, schuiven, selecteren en kopiëren/plakken: `node tests/navigatie.test.js` |
-| `tests/start.test.js`, `tests/klanten.test.js`, `tests/status.test.js`, `tests/indeling.test.js` | Playwright-tests voor het startscherm (met prullenbak en twee tabbladen; 150 projecten van 40 klanten), de status van het plan, en "Indeling aanpassen" op het afdrukblad: `node tests/<naam>.test.js` |
+| `tests/start.test.js`, `tests/klanten.test.js`, `tests/inlezen.test.js`, `tests/status.test.js`, `tests/indeling.test.js` | Playwright-tests voor het startscherm (met prullenbak en twee tabbladen; 150 projecten van 40 klanten), het inlezen (vergrootglas bij hoek- en schaalpunten), de status van het plan, en "Indeling aanpassen" op het afdrukblad: `node tests/<naam>.test.js` |
 | `tests/vaststelling.test.js` | Vastgesteld = vastgelegde inhoud: gebouwdeel toevoegen, onderlegger vervangen, overnemen uit een bestand en twee tabbladen maken een vastgesteld plan concept; de laatste versie gaat nooit omlaag: `node tests/vaststelling.test.js` |
 | `tests/upgrade.test.js` | Overgang van de vorige versie: maakt projecten met de oude code (uit git, commit f9ffc3f) en opent ze met deze versie op dezelfde origin; elk blad moet precies dezelfde tekstregels afdrukken: `node tests/upgrade.test.js` |
 | `vendor/pdfjs` | pdf.js 4.10.38 (Apache 2.0) om PDF's te lezen |

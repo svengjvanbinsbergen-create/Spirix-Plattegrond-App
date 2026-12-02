@@ -26,17 +26,30 @@ const Inlezen = (() => {
     ctx.drawImage(im, T.ox, T.oy, im.width*s, im.height*s); ctx.globalAlpha = 1;
     const P = (x, y) => [T.ox + x*s, T.oy + y*s];
     if (W.stap === 'recht'){
-      const h = W.hoeken; ctx.fillStyle = 'rgba(14,90,60,.10)'; ctx.strokeStyle = '#0E5A3C'; ctx.lineWidth = 2.5; ctx.beginPath();
+      // ongeldige vierhoek (gekruist of hol): rood, en Verder legt uit wat er mis is
+      const h = W.hoeken, goed = bol(h), kl = goed ? '#0E5A3C' : '#C62828';
+      ctx.fillStyle = goed ? 'rgba(14,90,60,.10)' : 'rgba(198,40,40,.10)'; ctx.strokeStyle = kl; ctx.lineWidth = 2.5; ctx.beginPath();
       h.forEach((q, i) => { const [x, y] = P(q[0], q[1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); ctx.fill(); ctx.stroke();
-      h.forEach((q, i) => { const [x, y] = P(q[0], q[1]); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#0E5A3C'; ctx.font = '700 11px Nunito, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i+1), x, y + 0.5); });
+      // grepen midden op elke rand: verschuift die hele rand (twee hoeken tegelijk), zoals CamScanner
+      h.forEach((q, i) => { const r = h[(i + 1) % 4], [x, y] = P((q[0] + r[0])/2, (q[1] + r[1])/2), a = Math.atan2(r[1] - q[1], r[0] - q[0]);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-13, -5, 26, 10, 5) : ctx.rect(-13, -5, 26, 10); ctx.fill(); ctx.stroke(); ctx.restore(); });
+      h.forEach((q, i) => { const [x, y] = P(q[0], q[1]), nu = W.actief === i; ctx.fillStyle = nu ? kl : '#fff'; ctx.beginPath(); ctx.arc(x, y, nu ? 13 : 11, 0, 7); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = nu ? '#fff' : kl; ctx.font = '700 11px Nunito, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i+1), x, y + 0.5); });
     }
     if (W.stap === 'schaal'){
       const pts = W.schaalPts;
       ctx.strokeStyle = '#B93D0A'; ctx.fillStyle = '#B93D0A'; ctx.lineWidth = 3;
-      if (pts.length === 2){ const [a, b] = pts.map(q => P(q[0], q[1])); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
-      pts.forEach(q => { const [x, y] = P(q[0], q[1]); ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill(); });
+      if (pts.length === 2){ const [a, b] = pts.map(q => P(q[0], q[1])); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+        // maatstreepjes haaks op de lijn, zoals een maatlijn
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L * 9, ny = (b[0] - a[0]) / L * 9; ctx.lineWidth = 2;
+        for (const e of [a, b]){ ctx.beginPath(); ctx.moveTo(e[0] - nx, e[1] - ny); ctx.lineTo(e[0] + nx, e[1] + ny); ctx.stroke(); }
+        if (W.mPerPx){ const m = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) * W.mPerPx, t = '≈ ' + m.toFixed(m < 10 ? 2 : 1).replace('.', ',') + ' m';
+          ctx.font = '700 13px Nunito, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const tw = ctx.measureText(t).width + 14, mx = (a[0] + b[0])/2 + nx * 2.4, my = (a[1] + b[1])/2 + ny * 2.4;
+          ctx.fillStyle = '#B93D0A'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(mx - tw/2, my - 11, tw, 22, 11) : ctx.rect(mx - tw/2, my - 11, tw, 22); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(t, mx, my + 0.5); } }
+      pts.forEach((q, i) => { const [x, y] = P(q[0], q[1]); ctx.fillStyle = '#fff'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, W.actief === i ? 9 : 7, 0, 7); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#B93D0A'; ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill(); });
     }
+    if (W.loep && (W.stap === 'recht' || W.stap === 'schaal')) vergrootglas(ctx, im, W.loep[0], W.loep[1], bw, bh);
     if (W.stap === 'muren' && W.graaf && W.murenAan){
       const g = W.graaf, N = new Map(g.nodes.map(n => [n.id, n]));
       ctx.strokeStyle = 'rgba(91,70,160,.9)'; ctx.lineCap = 'square';
@@ -47,21 +60,98 @@ const Inlezen = (() => {
         const [x, y] = P(A.x + (B.x-A.x)*o.pos, A.y + (B.y-A.y)*o.pos); ctx.beginPath(); ctx.arc(x, y, Math.max(4, o.w*s/2), 0, 7); ctx.stroke(); }
     }
   }
+  /* vergrootglas bij het slepen van een hoek of schaalpunt (zoals CamScanner en Adobe Scan): boven je vinger, met een
+     kruisje op het exacte punt en de randen van de vierhoek of de maatlijn erin, zodat je precies op de hoek van de tekening zet */
+  const LOEP = 66;
+  function vergrootglas(ctx, im, px, py, bw, bh){
+    const sx = T.ox + px*T.s, sy = T.oy + py*T.s, r = LOEP, k = Math.min(8, Math.max(T.s * 4, 0.5));
+    let cx = Math.max(r + 6, Math.min(bw - r - 6, sx)), cy = sy - r - 44;
+    if (cy < r + 6) cy = sy + r + 44;   // te dicht bij de bovenkant: eronder
+    if (cy > bh - r - 6){ cy = Math.max(r + 6, sy); cx = sx > bw/2 ? sx - r - 44 : sx + r + 44; }   // geen ruimte boven of onder: ernaast
+    W.loepScherm = [cx, cy];
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.closePath(); ctx.fillStyle = '#E9E4DC'; ctx.fill(); ctx.clip();
+    ctx.translate(cx, cy); ctx.scale(k, k); ctx.translate(-px, -py);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, im.width, im.height); ctx.imageSmoothingEnabled = k < 2; ctx.drawImage(im, 0, 0);
+    ctx.lineWidth = 2 / k; ctx.strokeStyle = W.stap === 'recht' ? (bol(W.hoeken) ? '#0E5A3C' : '#C62828') : '#B93D0A'; ctx.beginPath();
+    const l = W.stap === 'recht' ? W.hoeken : W.schaalPts; l.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); if (W.stap === 'recht') ctx.closePath(); ctx.stroke();
+    ctx.restore();
+    // kruisje (wit met donker, zichtbaar op elke achtergrond) en een rand om het glas
+    ctx.save(); ctx.lineCap = 'round';
+    for (const [kl, d] of [['rgba(255,255,255,.95)', 4], ['#1f2328', 1.6]]){ ctx.strokeStyle = kl; ctx.lineWidth = d; ctx.beginPath();
+      ctx.moveTo(cx - 14, cy); ctx.lineTo(cx - 4, cy); ctx.moveTo(cx + 4, cy); ctx.lineTo(cx + 14, cy); ctx.moveTo(cx, cy - 14); ctx.lineTo(cx, cy - 4); ctx.moveTo(cx, cy + 4); ctx.lineTo(cx, cy + 14); ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.lineWidth = 5; ctx.strokeStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = 10; ctx.stroke();
+    ctx.shadowBlur = 0; ctx.lineWidth = 2; ctx.strokeStyle = W.stap === 'recht' ? '#0E5A3C' : '#B93D0A'; ctx.stroke(); ctx.restore();
+  }
+  // bolle vierhoek (niet gekruist, niet hol): anders kan hij niet rechtgezet worden
+  function bol(h){ let teken0 = 0; for (let i = 0; i < 4; i++){ const a = h[i], b = h[(i + 1) % 4], c = h[(i + 2) % 4], z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    if (Math.abs(z) < 1e-6) return false; const t = Math.sign(z); if (teken0 && t !== teken0) return false; teken0 = t; } return true; }
   function naarBeeld(ev){ const r = cv().getBoundingClientRect(); return [(ev.clientX - r.left - T.ox)/T.s, (ev.clientY - r.top - T.oy)/T.s]; }
 
-  let sleep = -1;
+  /* slepen: een hoek, een rand (twee hoeken) of een schaalpunt. Het punt springt niet naar je vinger: het schuift mee vanaf waar
+     je het pakte. Met een vinger is het grijpgebied groter. Schaalpunten: klik zet een punt (en je kunt meteen doorslepen),
+     een bestaand punt pak je op om het bij te stellen; de lijn kleeft recht (horizontaal of verticaal) binnen 2°, met Shift altijd. */
+  let sleep = null, loepTimer = null;
+  const binnen = q => { const im = huidigBeeld(); return [Math.max(0, Math.min(im.width, q[0])), Math.max(0, Math.min(im.height, q[1]))]; };
+  function rechtLijn(a, b, altijd){
+    const dx = b[0] - a[0], dy = b[1] - a[1], hoek = Math.abs(Math.atan2(dy, dx) * 180 / Math.PI) % 90, d = Math.min(hoek, 90 - hoek);
+    if (!altijd && d > 2) return b;
+    return Math.abs(dx) >= Math.abs(dy) ? [b[0], a[1]] : [a[0], b[1]];
+  }
   function bindCanvas(){
     const c = cv();
+    c.tabIndex = 0; c.setAttribute('role', 'application');
+    c.setAttribute('aria-label', 'Plattegrond. Rechtzetten: toets 1 tot 4 kiest een hoek, pijltjes verschuiven hem (Shift = 10 keer zo ver). Schaal: pijltjes verschuiven het gekozen punt.');
     c.onpointerdown = ev => {
-      if (!W) return;
-      const q = naarBeeld(ev);
-      if (W.stap === 'recht'){ let best = -1, bd = 22/T.s; W.hoeken.forEach((h, i) => { const d = Math.hypot(h[0]-q[0], h[1]-q[1]); if (d < bd){ bd = d; best = i; } });
-        if (best >= 0){ sleep = best; c.setPointerCapture(ev.pointerId); } }
-      else if (W.stap === 'schaal'){ const im = huidigBeeld(); q[0] = Math.max(0, Math.min(im.width, q[0])); q[1] = Math.max(0, Math.min(im.height, q[1]));
-        if (W.schaalPts.length >= 2) W.schaalPts = []; W.schaalPts.push(q); teken(); paneel(); }
+      if (!W || !huidigBeeld()) return;
+      const q = naarBeeld(ev), straal = (ev.pointerType === 'touch' ? 34 : 22) / T.s;
+      const dichtst = l => { let best = -1, bd = straal; l.forEach((h, i) => { const d = Math.hypot(h[0]-q[0], h[1]-q[1]); if (d < bd){ bd = d; best = i; } }); return best; };
+      if (W.stap === 'recht'){
+        const h = W.hoeken, i = dichtst(h), m = dichtst(h.map((a, j) => { const b = h[(j + 1) % 4]; return [(a[0] + b[0])/2, (a[1] + b[1])/2]; }));
+        if (i >= 0){ sleep = {soort: 'hoek', i, q0: q, p0: h[i].slice()}; W.actief = i; W.loep = h[i].slice(); }
+        else if (m >= 0){ sleep = {soort: 'rand', i: m, q0: q, p0: [h[m].slice(), h[(m + 1) % 4].slice()]}; W.actief = null; const a = h[m], b = h[(m + 1) % 4]; W.loep = [(a[0] + b[0])/2, (a[1] + b[1])/2]; }
+        else return;
+      } else if (W.stap === 'schaal'){
+        const i = dichtst(W.schaalPts);
+        if (i >= 0) sleep = {soort: 'schaal', i, q0: q, p0: W.schaalPts[i].slice()};
+        else { if (W.schaalPts.length >= 2) W.schaalPts = []; let p = binnen(q); if (W.schaalPts.length === 1) p = binnen(rechtLijn(W.schaalPts[0], p, ev.shiftKey)); W.schaalPts.push(p); sleep = {soort: 'schaal', i: W.schaalPts.length - 1, q0: q, p0: p.slice(), nieuw: true}; }
+        W.actief = sleep.i; W.loep = W.schaalPts[sleep.i].slice();
+      } else return;
+      ev.preventDefault(); try { c.setPointerCapture(ev.pointerId); } catch(e){} c.focus({preventScroll: true}); teken();
     };
-    c.onpointermove = ev => { if (sleep < 0) return; const q = naarBeeld(ev), im = W.bron; W.hoeken[sleep] = [Math.max(0, Math.min(im.width, q[0])), Math.max(0, Math.min(im.height, q[1]))]; teken(); };
-    c.onpointerup = () => { sleep = -1; };
+    c.onpointermove = ev => {
+      if (!sleep) return;
+      const q = naarBeeld(ev), dx = q[0] - sleep.q0[0], dy = q[1] - sleep.q0[1];
+      if (sleep.soort === 'hoek'){ W.hoeken[sleep.i] = binnen([sleep.p0[0] + dx, sleep.p0[1] + dy]); W.loep = W.hoeken[sleep.i].slice(); }
+      else if (sleep.soort === 'rand'){
+        // de hele rand schuift mee, maar blijft binnen het beeld
+        const im = huidigBeeld(), [a, b] = sleep.p0;
+        const ddx = Math.max(-Math.min(a[0], b[0]), Math.min(im.width - Math.max(a[0], b[0]), dx)), ddy = Math.max(-Math.min(a[1], b[1]), Math.min(im.height - Math.max(a[1], b[1]), dy));
+        W.hoeken[sleep.i] = [a[0] + ddx, a[1] + ddy]; W.hoeken[(sleep.i + 1) % 4] = [b[0] + ddx, b[1] + ddy];
+        W.loep = [(a[0] + b[0])/2 + ddx, (a[1] + b[1])/2 + ddy];
+      } else {
+        let p = binnen([sleep.p0[0] + dx, sleep.p0[1] + dy]); const pts = W.schaalPts;
+        if (pts.length === 2) p = binnen(rechtLijn(pts[1 - sleep.i], p, ev.shiftKey));
+        pts[sleep.i] = p; W.loep = p.slice();
+      }
+      teken();
+    };
+    c.onpointerup = c.onpointercancel = () => {
+      if (!sleep) return; const s0 = sleep; sleep = null; W.loep = null; W.loepScherm = null; teken();
+      if (s0.nieuw) paneel();   // een nieuw schaalpunt: het paneel vraagt nu om het eindpunt of de lengte
+      if (W.stap === 'recht' && W.fout && bol(W.hoeken)){ W.fout = ''; paneel(); }   // weer een goede vierhoek: melding weg
+    };
+    // toetsenbord: 1–4 kiest een hoek, pijltjes verschuiven het gekozen punt (1 schermpixel, Shift 10); het glas toont waar
+    c.onkeydown = ev => {
+      if (!W || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (W.stap === 'recht' && /^[1-4]$/.test(ev.key)){ ev.preventDefault(); W.actief = +ev.key - 1; W.loep = W.hoeken[W.actief].slice(); teken(); loepStraks(); return; }
+      const d = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[ev.key]; if (!d) return;
+      const l = W.stap === 'recht' ? W.hoeken : W.stap === 'schaal' ? W.schaalPts : null; if (!l || !l.length) return;
+      if (W.actief == null || !l[W.actief]) W.actief = W.stap === 'recht' ? 0 : l.length - 1;
+      ev.preventDefault(); const st = (ev.shiftKey ? 10 : 1) / T.s, p = l[W.actief];
+      l[W.actief] = binnen([p[0] + d[0]*st, p[1] + d[1]*st]); W.loep = l[W.actief].slice(); teken(); loepStraks();
+    };
+    c.onblur = () => { if (W && !sleep){ W.loep = null; teken(); } };
+    const loepStraks = () => { clearTimeout(loepTimer); loepTimer = setTimeout(() => { if (W && !sleep){ W.loep = null; teken(); } }, 1200); };
     const box = $('#wBeeld');
     box.ondragover = ev => { ev.preventDefault(); box.classList.add('drop'); };
     box.ondragleave = () => box.classList.remove('drop');
@@ -148,6 +238,8 @@ const Inlezen = (() => {
       h = `<h2>2. Rechtzetten</h2>
         <p>Sleep de vier bolletjes naar de hoeken van de plattegrond (1 = linksboven, dan met de klok mee). De app trekt hem recht, ook als de foto scheef is genomen.</p>
         <p class="s">Is het al een rechte scan of PDF? Laat de bolletjes in de hoeken staan, of zet ze strak om de tekening om de randen weg te snijden.</p>
+        <p class="s">Tijdens het slepen toont een vergrootglas het punt precies. Met de streepjes midden op een rand schuif je die hele rand. Toetsenbord: klik op de plattegrond, dan 1–4 en de pijltjes.</p>
+        ${W.fout ? `<p class="melding fout" role="alert">${esc(W.fout)}</p>` : ''}
         <div class="rij"><button class="btn" id="iHeel" type="button">Hele afbeelding</button></div>
         <div class="rij"><button class="btn" id="iLinks" type="button" title="Linksom draaien">↺ Draaien</button><button class="btn" id="iRechts" type="button" title="Rechtsom draaien">↻ Draaien</button></div>`;
     }
@@ -164,6 +256,7 @@ const Inlezen = (() => {
       const huidig = W.mPerPx ? `Nu: 1 meter = ${(1/W.mPerPx).toFixed(1).replace('.', ',')} pixels${W.soort === 'dxf' && W.dxfInfo.eenheidBekend ? ' (uit de DXF)' : ''}.` : 'Nog geen schaal. De app schat de maten tot je er een opgeeft.';
       h = `<h2>4. Schaal</h2>
         <p>Klik op het begin en het eind van een muur (of maatlijn) waarvan je de lengte weet, en vul de lengte in. Dan kloppen alle maten.</p>
+        <p class="s">Een punt kun je daarna verslepen; het vergrootglas toont waar het precies staat. De lijn kleeft recht als hij bijna horizontaal of verticaal is (met Shift altijd).</p>
         <p class="s">${huidig}</p>
         ${pts.length === 2 ? `<label class="veld"><span>Lengte van deze lijn (meter)</span><input id="iMeter" inputmode="decimal" placeholder="bijv. 12,5" value="${W.schaalM || ''}" aria-describedby="iMeterFout"></label>
           <p class="melding fout" id="iMeterFout" role="alert" hidden></p>
@@ -195,7 +288,7 @@ const Inlezen = (() => {
     on('iBestand', 'onchange', e => e.target.files[0] && laadBestand(e.target.files[0]));
     on('iPagina', 'onchange', async e => { bezig(true, 'Pagina laden…'); W.pdfNr = +e.target.value; W.bron = await pdfPagina(W.pdf, W.pdfNr); resetHoeken(); bezig(false); teken(); });
     on('iLeeg', 'onclick', () => { leeg(parseFloat($('#iBm').value) || 40, parseFloat($('#iDm').value) || 25); W.bestandNaam = `Lege plattegrond van ${$('#iBm').value} × ${$('#iDm').value} m`; paneel(); teken(); });
-    on('iHeel', 'onclick', () => { resetHoeken(); teken(); });
+    on('iHeel', 'onclick', () => { resetHoeken(); W.fout = ''; paneel(); teken(); });
     on('iLinks', 'onclick', () => { W.bron = Herkennen.draai90(W.bron, false); resetHoeken(); teken(); });
     on('iRechts', 'onclick', () => { W.bron = Herkennen.draai90(W.bron, true); resetHoeken(); teken(); });
     let tm = null; const opnieuwSchoon = () => { clearTimeout(tm); tm = setTimeout(() => { maakSchoon(); teken(); }, 120); };
@@ -242,6 +335,8 @@ const Inlezen = (() => {
       if (W.soort === 'dxf' || W.soort === 'leeg'){ W.recht = W.bron; W.schoon = null; W.schaalPts = []; W.stap = W.soort === 'leeg' ? 'klaar' : 'schaal'; if (W.stap === 'klaar') return afronden(); }
       else W.stap = 'recht'; }
     else if (W.stap === 'recht'){
+      if (!bol(W.hoeken)){ W.fout = 'De vier bolletjes maken geen goede vierhoek (de lijnen kruisen of de vorm is hol). Zet ze op de vier hoeken, met de klok mee: 1 = linksboven.'; paneel(); return; }
+      W.fout = '';
       bezig(true, 'Rechtzetten…'); await pauze();
       try { W.recht = isHeel() ? W.bron : Herkennen.rechtzetten(W.bron, W.hoeken); } catch(e){ bezig(false); alert('Rechtzetten lukte niet: zet de vier bolletjes op vier verschillende hoeken.'); return; }
       bezig(true, 'Opschonen…'); await pauze(); maakSchoon(); bezig(false); W.stap = 'schoon'; }
@@ -295,5 +390,7 @@ const Inlezen = (() => {
   function sluit(klaar){ $('#wiz').hidden = true; $('#start').hidden = false; $('.kop').hidden = false; const cb = klaarCb; klaarCb = null; W = null; if (!klaar && cb) cb(null); }
 
   function init(){ bindCanvas(); $('#wVerder').onclick = verder; $('#wTerug').onclick = terug; }
-  return {open, init};
+  // voor de tests: wat er nu staat (alleen lezen)
+  const toestand = () => W && JSON.parse(JSON.stringify({stap: W.stap, hoeken: W.hoeken, schaalPts: W.schaalPts, loep: W.loep, loepScherm: W.loepScherm, actief: W.actief, fout: W.fout, T}));
+  return {open, init, toestand};
 })();
