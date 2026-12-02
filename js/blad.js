@@ -122,14 +122,95 @@ const BLAD = (() => {
     }
     return '';
   }
+  function blokHTML(T, b, p, o, cal, th, sel){
+    const bg = kleurVan(T, b.achtergrond);
+    const st = `left:${b.x}mm;top:${b.y}mm;width:${b.w}mm;height:${b.h}mm;${bg ? `background:${esc(bg)};` : ''}${b.rand ? `box-shadow:inset 0 0 0 ${b.randDikte || 0.5}mm ${esc(kleurVan(T, b.rand))};` : ''}${b.rechts ? `border-right:.5mm solid ${esc(T.hoofdkleur)};` : ''}`;
+    return `<div class="bb bb-${b.type}${sel === b.id ? ' sel' : ''}" data-b="${esc(b.id)}" style="${st}">${blokInhoud(T, b, p, o, cal, th)}</div>`;
+  }
+  const paginaOpen = (T, cal) => { const [W, H] = maat(T); return `<div class="page blad${cal ? ' cal' : ''}" style="width:${W}mm;height:${H}mm;font-family:${FONTS[T.lettertype] || FONTS.Arial}">`; };
   function bladHTML(p, o, cal, sel){
-    const T = sjabloon(cal), [W, H] = maat(T), th = cal ? 0 : (o && o.rot) || 0;
-    const blokken = T.blokken.map(b => {
-      const bg = kleurVan(T, b.achtergrond);
-      const st = `left:${b.x}mm;top:${b.y}mm;width:${b.w}mm;height:${b.h}mm;${bg ? `background:${esc(bg)};` : ''}${b.rand ? `box-shadow:inset 0 0 0 ${b.randDikte || 0.5}mm ${esc(kleurVan(T, b.rand))};` : ''}${b.rechts ? `border-right:.5mm solid ${esc(T.hoofdkleur)};` : ''}`;
-      return `<div class="bb bb-${b.type}${sel === b.id ? ' sel' : ''}" data-b="${esc(b.id)}" style="${st}">${blokInhoud(T, b, p, o, cal, th)}</div>`;
-    }).join('');
-    return `<div class="page blad${cal ? ' cal' : ''}" style="width:${W}mm;height:${H}mm;font-family:${FONTS[T.lettertype] || FONTS.Arial}">${blokken}</div>`;
+    const T = sjabloon(cal), th = cal ? 0 : (o && o.rot) || 0;
+    return paginaOpen(T, cal) + T.blokken.map(b => blokHTML(T, b, p, o, cal, th, sel)).join('') + '</div>';
+  }
+
+  /* ---------- tekst die niet past ----------
+     Tekstvakken en de legenda knippen af wat niet past (overflow:hidden; teveel tekst loopt in onzichtbare kolommen).
+     Na elke weergave meten we dat: rode rand en "Tekst past niet" in het scherm, een waarschuwing vóór afdrukken,
+     en "Automatisch passend" maakt de letters stap voor stap (0,1 mm) kleiner tot alles past. */
+  const MEETBAAR = {tekst: 2.5, legenda: 2.2};   // kleinste lettergrootte in mm die we automatisch kiezen
+  function pastNiet(el){
+    // alleen de inhoud meten: de grepen om de maat te slepen en het label zelf steken soms bewust uit
+    const over = x => !!x && (x.scrollHeight > x.clientHeight + 1 || x.scrollWidth > x.clientWidth + 1);
+    const r = el.getBoundingClientRect(), m = 0.5;
+    const buiten = x => { const q = x.getBoundingClientRect(); return q.top < r.top - m || q.bottom > r.bottom + m || q.left < r.left - m || q.right > r.right + m; };
+    if (el.classList.contains('bb-tekst')){
+      const h = el.querySelector(':scope > h4');
+      return over(el.querySelector(':scope > .t')) || (!!h && (over(h) || buiten(h)));
+    }
+    // de legenda staat verticaal gecentreerd: wat boven uitsteekt telt niet mee in scrollHeight, dus de vakjes zelf bekijken
+    if (el.classList.contains('bb-legenda')) return [...el.querySelectorAll('.bk-leg > div')].some(buiten);
+    return false;
+  }
+  let meetBak = null;
+  function blokPastNiet(T, b, p, o, cal){
+    if (!meetBak || !meetBak.isConnected){
+      meetBak = document.createElement('div'); meetBak.setAttribute('aria-hidden', 'true');
+      meetBak.style.cssText = 'position:fixed;left:-30000px;top:0;visibility:hidden;pointer-events:none';
+      document.body.appendChild(meetBak);
+    }
+    meetBak.innerHTML = paginaOpen(T, cal) + blokHTML(T, b, p, o, cal, 0) + '</div>';
+    const r = pastNiet(meetBak.querySelector('.bb')); meetBak.innerHTML = ''; return r;
+  }
+  // op welke bladen moet dit blok passen? Een tekst is overal gelijk; de legenda hangt af van het gebouwdeel.
+  function bladenVoor(b, list){
+    if (!list.length) return [];
+    if (b.type === 'tekst') return [list[0]];
+    const gezien = new Set(); return list.filter(([p]) => !gezien.has(p) && gezien.add(p));
+  }
+  const alleBladen = cal => { const l = pagesFor(cal ? 'cal:all' : 'all'); if (l.length) return l; const h = huidig(); return h ? [h] : []; };
+  function blokNaam(b){
+    if (b.type === 'legenda') return 'Legenda';
+    const kop = String(b.kop || '').replace(/\s+/g, ' ').trim();
+    return `Tekstvak "${kop || BRONNEN[b.bron] || 'tekst'}"`;
+  }
+  // alle blokken die op deze bladen niet passen: [{b, naam}]
+  function overloop(list, cal){
+    const T = sjabloon(cal), uit = [];
+    for (const b of T.blokken){
+      if (!MEETBAAR[b.type]) continue;
+      const fout = bladenVoor(b, list).filter(([p, o]) => blokPastNiet(T, b, p, o, cal));
+      if (!fout.length) continue;
+      const delen = b.type === 'legenda' && new Set(list.map(([p]) => p)).size > 1 ? ` (${fout.map(([p]) => p.name).join(', ')})` : '';
+      uit.push({b, naam: blokNaam(b) + delen});
+    }
+    return uit;
+  }
+  const pastNietOveral = (b, cal) => bladenVoor(b, alleBladen(cal)).some(([p, o]) => blokPastNiet(sjabloon(cal), b, p, o, cal));
+  // rode rand en "Tekst past niet" op de blokken in het scherm (niet op de afdruk: die komt uit #printRoot)
+  function markeer(box, extra){
+    if (!box) return;
+    box.querySelectorAll('.bb-past-niet').forEach(x => x.remove());
+    box.querySelectorAll('.bb').forEach(el => {
+      el.classList.remove('past-niet');
+      if (!el.classList.contains('bb-tekst') && !el.classList.contains('bb-legenda')) return;
+      if (!pastNiet(el) && !(extra && extra(el))) return;
+      const s = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1;
+      el.classList.add('past-niet'); el.style.setProperty('--pn', String(1 / (s || 1)));
+      el.insertAdjacentHTML('beforeend', '<span class="bb-past-niet">Tekst past niet</span>');
+    });
+  }
+  let pasInfo = null;   // uitkomst van "Automatisch passend" voor het gekozen blok: {id, tekst, fout}
+  const mm = v => String(Math.round(v*100)/100).replace('.', ',');
+  function automatischPassend(T, b, cal){
+    const list = bladenVoor(b, alleBladen(cal)), past = () => !list.some(([p, o]) => blokPastNiet(T, b, p, o, cal));
+    const oud = b.grootte || (b.type === 'legenda' ? 3.5 : 4), min = MEETBAAR[b.type];
+    if (past()) return {id: b.id, tekst: 'Deze tekst past al in het vak.'};
+    for (let g = Math.floor(oud*10 - 1e-6)/10; g >= min - 1e-9; g = Math.round((g - 0.1)*10)/10){
+      b.grootte = g;
+      if (past()) return {id: b.id, tekst: `Past nu: lettergrootte ${mm(oud)} → ${mm(g)} mm.`};
+    }
+    b.grootte = oud;
+    return {id: b.id, fout: true, tekst: `Past niet, ook niet op de kleinste lettergrootte (${mm(min)} mm). Maak het vak groter, ${b.type === 'tekst' ? 'zet de tekst in meer kolommen of maak hem korter' : 'geef de legenda meer kolommen'}.`};
   }
 
   /* ---------- afdrukken: de editor gebruikt voortaan deze bladen ---------- */
@@ -142,6 +223,7 @@ const BLAD = (() => {
     if (BLAD.bewerken){ teken(); return; }
     const box = $('#pvPages'), pxPerMm = 96/25.4, sc = Math.min(1, Math.min(box.clientWidth - 48, PW > PH ? 1250 : 900) / (PW*pxPerMm));
     box.innerHTML = list.map(([p, o]) => `<div class="pv-wrap" style="width:${PW*pxPerMm*sc}px;height:${PH*pxPerMm*sc}px"><div style="transform:scale(${sc});transform-origin:0 0">${pageHTML(p, o)}</div></div>`).join('') || '<p style="color:#fff">Geen ophanglocaties om af te drukken. Plaats eerst een ophanglocatie op de kaart (gereedschap "Ophanglocatie").</p>';
+    markeer(box);
   };
 
   /* ---------- indeling bewerken ---------- */
@@ -177,7 +259,14 @@ const BLAD = (() => {
       el.onpointerdown = ev => start(ev, el.dataset.b, ev.target.dataset.g || 'move');
     });
     box.querySelector('.bw').onpointerdown = ev => { if (ev.target.closest('.bb')) return; sel = null; teken(); };
+    markeerScherm();
     paneel();
+  }
+  // in de indeling krijgt ook een legenda die op een ander gebouwdeel niet past de markering
+  function markeerScherm(){
+    const box = $('#pvPages'), cal = isCal();
+    if (!B.bewerken) return markeer(box);
+    markeer(box, el => el.classList.contains('bb-legenda') && !!blok(el.dataset.b) && pastNietOveral(blok(el.dataset.b), cal));
   }
   function blok(id){ return sjabloon(isCal()).blokken.find(b => b.id === id); }
   function start(ev, id, g){
@@ -216,6 +305,7 @@ const BLAD = (() => {
   const BRONNEN = {ongeval: 'Wat te doen bij een ongeval', brand: 'Wat te doen bij brand', ontruiming: 'Wat te doen bij ontruiming', brw: 'Informatie voor de brandweer', eigen: 'Eigen tekst (alleen dit vak)'};
   function paneel(){
     const el = $('#bwPaneel'); if (!el) return;
+    if (pasInfo && pasInfo.id !== sel) pasInfo = null;
     const cal = isCal(), T = sjabloon(cal), b = sel && blok(sel);
     const kleurVeld = (id, v, lbl) => `<label class="bw-f"><span>${lbl}</span><input type="color" id="${id}" value="${esc(v)}"></label>`;
     let h = `<div class="bw-sec"><h3>Blad ${cal ? '· brandweer' : '· ontruiming'}</h3>
@@ -227,6 +317,13 @@ const BLAD = (() => {
       <label class="bw-f"><span>Blok toevoegen</span><select id="bwNieuw"><option value="">Kies…</option>${Object.entries(NAMEN).filter(([k]) => k !== 'tabel' || cal).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div>`;
     if (b){
       h += `<div class="bw-sec"><h3>${esc(NAMEN[b.type] || b.type)}</h3><p class="muted" id="bwPos">${b.x} , ${b.y} mm · ${b.w} × ${b.h} mm</p>`;
+      // bovenaan, zodat je het meteen ziet
+      if (MEETBAAR[b.type]){
+        const pn = pastNietOveral(b, cal), info = pasInfo && pasInfo.id === b.id ? pasInfo : null;
+        h += `<div class="bw-pas">${pn ? `<p class="bw-waarsch" role="alert"><b>Tekst past niet.</b> Wat niet in het vak past, valt weg op de afdruk.</p>` : ''}
+          <button class="btn${pn ? ' primary' : ''}" id="bwPas" title="Maakt de letters stap voor stap 0,1 mm kleiner tot alles past (niet kleiner dan ${mm(MEETBAAR[b.type])} mm)">Automatisch passend</button>
+          ${info ? `<p class="${info.fout ? 'bw-waarsch' : 'muted'}" id="bwPasInfo" role="status">${esc(info.tekst)}</p>` : ''}</div>`;
+      }
       if (b.type === 'regel') h += `<label class="bw-f"><span>Tekst</span><input id="bwTekst" value="${esc(b.tekst || '')}"></label>
         <p class="muted">Vult zichzelf in: {deel} {locatie} {adres} {bedrijf} {revisie} {vastgesteld} {datum}</p>
         <div class="bw-rij"><label class="bw-f"><span>Grootte (mm)</span><input type="number" id="bwGrootte" min="1.5" max="40" step="0.1" value="${b.grootte || 6}"></label>
@@ -277,6 +374,7 @@ const BLAD = (() => {
       T.blokken.push(n); sel = n.id; }); });
     if (!b) return;
     const num = (v, d) => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : d; };
+    on('bwPas', 'onclick', () => { let r = null; wijzig(() => { r = automatischPassend(T, b, isCal()); pasInfo = r; }); melding(r.tekst); });
     on('bwTekst', 'onchange', e => wijzig(() => { b.tekst = e.target.value; }));
     on('bwGrootte', 'onchange', e => wijzig(() => { b.grootte = num(e.target.value, b.grootte); }));
     on('bwKopGrootte', 'onchange', e => wijzig(() => { b.kopGrootte = num(e.target.value, b.kopGrootte); }));
@@ -305,6 +403,32 @@ const BLAD = (() => {
       wijzig(() => { b.beeld = beeld; }); });
   }
 
+  // eigen vraagvenster (de tekentafel gebruikt #dlgAsk, het bewaren #dlgBewaren); antwoord = sleutel van de knop, of null bij Esc
+  function vraag(html, knoppen){
+    let d = document.getElementById('dlgPast');
+    if (!d){ d = document.createElement('dialog'); d.id = 'dlgPast'; d.style.maxWidth = 'min(520px,94vw)';
+      d.innerHTML = '<div class="dlg-b" style="padding:18px 20px"><div id="pastTekst" class="bw-pasvraag"></div><div class="row" id="pastKnoppen" style="justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px"></div></div>';
+      document.body.appendChild(d); }
+    d.querySelector('#pastTekst').innerHTML = html;
+    const k = d.querySelector('#pastKnoppen'); k.innerHTML = '';
+    return new Promise(res => {
+      knoppen.forEach(([sleutel, label, hoofd]) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'btn' + (hoofd ? ' primary' : ''); x.textContent = label;
+        x.onclick = () => { d.oncancel = null; d.close(); res(sleutel); }; k.appendChild(x); });
+      d.oncancel = () => { d.oncancel = null; res(null); };
+      if (d.open) d.close();
+      d.showModal(); const h = k.querySelector('.primary'); if (h) h.focus();
+    });
+  }
+  async function magAfdrukken(){
+    const cal = isCal(), fout = overloop(pagesFor(printSel), cal);
+    if (!fout.length) return true;
+    const k = await vraag(`<p style="margin:0 0 10px;line-height:1.45"><b>Niet alle tekst past op het blad.</b> Wat niet past, valt weg op de afdruk en in de PDF:</p>
+      <ul style="margin:0 0 10px;padding-left:20px;line-height:1.5">${fout.map(f => `<li>${esc(f.naam)}</li>`).join('')}</ul>
+      <p style="margin:0;line-height:1.45">Kies <b>Indeling aanpassen</b> en dan <b>Automatisch passend</b>, of maak het vak groter.</p>`,
+      [['toch', 'Toch afdrukken'], ['pas', 'Indeling aanpassen', true]]);
+    if (k === 'pas'){ if (!B.bewerken) aanUit(true); sel = fout[0].b.id; teken(); }
+    return k === 'toch';
+  }
   function aanUit(aan){
     B.bewerken = !!aan; document.getElementById('printView').classList.toggle('bw-aan', B.bewerken);
     $('#bwKnop').classList.toggle('on', B.bewerken); $('#bwKnop').textContent = B.bewerken ? 'Klaar met indeling' : 'Indeling aanpassen';
@@ -315,6 +439,18 @@ const BLAD = (() => {
     const top = document.querySelector('.pv-top'), go = $('#pvGo');
     go.insertAdjacentHTML('beforebegin', '<button class="btn" id="bwKnop">Indeling aanpassen</button>');
     $('#bwKnop').onclick = () => aanUit(!B.bewerken);
+    const afdrukken = go.onclick;   // van de tekentafel: window.print()
+    go.onclick = async ev => { if (await magAfdrukken()) afdrukken.call(go, ev); };
+    document.addEventListener('keydown', ev => {
+      if ($('#printView').hidden) return;
+      // Esc in een vraagvenster sluit alleen dat venster, niet ook het afdrukscherm
+      if (ev.key === 'Escape' && document.querySelector('dialog[open]')){ ev.stopImmediatePropagation(); return; }
+      // Ctrl+P in het afdrukscherm gaat langs dezelfde controle als de knop
+      if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.key.toLowerCase() !== 'p' || document.querySelector('dialog[open]')) return;
+      ev.preventDefault(); ev.stopImmediatePropagation(); go.click();
+    }, true);
+    // lettertypes die later binnenkomen veranderen de maat van de tekst: opnieuw meten
+    try { document.fonts.addEventListener('loadingdone', () => { if (!$('#printView').hidden) markeerScherm(); }); } catch(e){}
     $('#printView').insertAdjacentHTML('beforeend', '<aside id="bwPaneel" class="bw-paneel"></aside>');
     $('#pvBack').addEventListener('click', () => { if (B.bewerken) aanUit(false); });
     document.addEventListener('keydown', ev => {

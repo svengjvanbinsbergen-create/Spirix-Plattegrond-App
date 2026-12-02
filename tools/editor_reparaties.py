@@ -79,6 +79,27 @@ function boxSelect(d){"""),
      """[['cal:all', `Alles (${vis.length} brandweerplattegrond${vis.length===1?'':'en'})`]"""),
     ("""  opts.unshift(['all', `Alles (${DATA.parts.reduce((n,p)=>n+p.locations.length,0)} plattegronden)`]);""",
      """  { const n=DATA.parts.reduce((n,p)=>n+p.locations.length,0); opts.unshift(['all', `Alles (${n} plattegrond${n===1?'':'en'})`]); }"""),
+    # 6. Na het inlezen meteen verder: de wizard zegt "klik weg wat niet klopt", dus de eerste keer na het inlezen
+    #    (link met &d=<gebouwdeel>) staan muren en deuren bewerken aan (alleen nu, niet onthouden), is niets geselecteerd,
+    #    komt het hulpvenster niet over de kaart en zegt één regel hoeveel muren er zijn herkend.
+    ("""function setMode(m){""",
+     """let naInlezenBezig = false;
+function naInlezen(){
+  const p=P(), n=(p.walls && p.walls.segs || []).length;
+  if (!wallEdit){ wallEdit=true; cv.classList.remove('wlock'); renderWallLock(); }   // niet in localStorage: alleen deze keer
+  if (tool!=='select') setTool('select'); sel=[]; render();
+  let b=$('#inleesBanner');
+  if (!b){ b=document.createElement('div'); b.className='banner info'; b.id='inleesBanner'; b.setAttribute('role','status'); $('#offBanner').after(b); }
+  b.innerHTML=`<span class="bn-t">${n ? `${n} ${n===1?'muur':'muren'} herkend. Klik een verkeerde muur aan en druk op Delete.` : 'Er zijn geen muren herkend. Teken ze met het gereedschap Muur.'}</span><button type="button" class="btn" id="inleesWeg" aria-label="Melding sluiten" title="Sluiten">✕</button>`;
+  b.hidden=false; $('#inleesWeg').onclick=()=>{ b.hidden=true; };
+}
+function setMode(m){"""),
+    ("""  try { if (!localStorage.getItem('opg-help-gezien')) { $('#dlgHelp').showModal(); localStorage.setItem('opg-help-gezien','1'); } } catch(e){}
+}""",
+     """  if (!naInlezenBezig) try { if (!localStorage.getItem('opg-help-gezien')) { $('#dlgHelp').showModal(); localStorage.setItem('opg-help-gezien','1'); } } catch(e){}   // niet over de kaart direct na het inlezen
+}"""),
+    ("""  if (di>=0){ cur=di; if (VIEWMODE) setViewMode(false, true); setMode('ontr'); history.replaceState(null,'',location.pathname+'?p='+encodeURIComponent(Bewaren.id)); }""",
+     """  if (di>=0){ cur=di; if (VIEWMODE) setViewMode(false, true); naInlezenBezig=true; setMode('ontr'); naInlezenBezig=false; history.replaceState(null,'',location.pathname+'?p='+encodeURIComponent(Bewaren.id)); naInlezen(); }"""),
 ]
 
 

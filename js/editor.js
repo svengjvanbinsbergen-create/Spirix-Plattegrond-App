@@ -3206,6 +3206,16 @@ function renderHome(){
   $('#hcC').textContent=`${calParts().length} plattegronden, waaronder een overzicht van de begane grond · ${cs ? `${cs} symbolen, ${st} opslagplekken` : 'nog leeg'}`;
 }
 function showHome(){ if (wdraft && wdraft.pts.length>=2) finishWall(true); if (!$('#printView').hidden) closePrint(); renderHome(); $('#home').hidden=false; const b=$('#home').querySelector(`.hcard[data-mode="${MODE}"]`); if (b) b.focus(); }
+let naInlezenBezig = false;
+function naInlezen(){
+  const p=P(), n=(p.walls && p.walls.segs || []).length;
+  if (!wallEdit){ wallEdit=true; cv.classList.remove('wlock'); renderWallLock(); }   // niet in localStorage: alleen deze keer
+  if (tool!=='select') setTool('select'); sel=[]; render();
+  let b=$('#inleesBanner');
+  if (!b){ b=document.createElement('div'); b.className='banner info'; b.id='inleesBanner'; b.setAttribute('role','status'); $('#offBanner').after(b); }
+  b.innerHTML=`<span class="bn-t">${n ? `${n} ${n===1?'muur':'muren'} herkend. Klik een verkeerde muur aan en druk op Delete.` : 'Er zijn geen muren herkend. Teken ze met het gereedschap Muur.'}</span><button type="button" class="btn" id="inleesWeg" aria-label="Melding sluiten" title="Sluiten">✕</button>`;
+  b.hidden=false; $('#inleesWeg').onclick=()=>{ b.hidden=true; };
+}
 function setMode(m){
   MODE = m==='cal' ? 'cal' : 'ontr'; document.body.classList.toggle('calmode', MODE==='cal'); try{ localStorage.setItem('opg-versie', MODE); }catch(e){}
   if (!partVisible(DATA.parts[cur])) cur=Math.max(0, DATA.parts.findIndex(partVisible));
@@ -3213,7 +3223,7 @@ function setMode(m){
   $('.bname').innerHTML = MODE==='cal' ? `Calamiteitenplattegronden<small>Brandweer · ${esc(BEDRIJF())}</small>` : `Ontruimingsplattegronden<small>${esc(BEDRIJF())}</small>`;
   $('#home').hidden=true; renderTabs(); if (!view[P().id]) fit(); else applyView(); setTool('select'); renderCompass(); renderLib(); render();
   flash(MODE==='cal' ? 'Brandweerversie: wat je nu plaatst staat alleen op de calamiteitenplattegronden.' : 'Ontruimingsplattegronden.');
-  try { if (!localStorage.getItem('opg-help-gezien')) { $('#dlgHelp').showModal(); localStorage.setItem('opg-help-gezien','1'); } } catch(e){}
+  if (!naInlezenBezig) try { if (!localStorage.getItem('opg-help-gezien')) { $('#dlgHelp').showModal(); localStorage.setItem('opg-help-gezien','1'); } } catch(e){}   // niet over de kaart direct na het inlezen
 }
 $('#bHome').onclick = showHome; $('#bHome').onkeydown = ev=>{ if (ev.key==='Enter' || ev.key===' '){ ev.preventDefault(); showHome(); } };
 $('#home').querySelectorAll('.hcard').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
@@ -3225,5 +3235,5 @@ if (!partVisible(DATA.parts[cur])) cur=Math.max(0, DATA.parts.findIndex(partVisi
 fixWallDefaults();
 buildDefs(); renderTabs(); renderTools(); renderPalette(); fit(); render(); renderChips(); if (HOST){ document.body.classList.add('host'); cloudInit(); } else { checkDraft(); showOffBanner(); }
 { const hm=(location.hash||'').slice(1), d=new URLSearchParams(location.search).get('d'), di=d ? DATA.parts.findIndex(q=>q.id===d) : -1;
-  if (di>=0){ cur=di; if (VIEWMODE) setViewMode(false, true); setMode('ontr'); history.replaceState(null,'',location.pathname+'?p='+encodeURIComponent(Bewaren.id)); }
+  if (di>=0){ cur=di; if (VIEWMODE) setViewMode(false, true); naInlezenBezig=true; setMode('ontr'); naInlezenBezig=false; history.replaceState(null,'',location.pathname+'?p='+encodeURIComponent(Bewaren.id)); naInlezen(); }
   else if (hm==='ontr' || hm==='cal') setMode(hm); else showHome(); }   // eerst kiezen: ontruimings- of brandweerplattegronden (#ontr / #cal in de link slaat dit over)

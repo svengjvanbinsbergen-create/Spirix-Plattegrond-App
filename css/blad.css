@@ -46,3 +46,13 @@
 /* korte melding in het afdrukscherm (bijv. niets meer ongedaan te maken) */
 .bw-melding{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;max-width:min(520px,90vw);padding:10px 16px;border-radius:10px;background:#1f2328;color:#fff;font-size:14px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .bw-melding[hidden]{display:none}
+
+/* tekst die niet in zijn vak past: alleen in het scherm (rode rand + label), nooit op de afdruk */
+.pv-wrap .bb.past-niet,.bw .bb.past-niet,.bw .bb.past-niet:hover,.bw .bb.past-niet.sel{outline:calc(3px * var(--pn,1)) solid var(--danger,#c62828);outline-offset:calc(-3px * var(--pn,1))}
+.bb-past-niet{position:absolute;left:0;top:0;z-index:7;background:var(--danger,#c62828);color:#fff;font:700 calc(12px * var(--pn,1))/1.25 Nunito,Arial,sans-serif;padding:.3em .7em;border-radius:0 0 .5em 0;white-space:nowrap;pointer-events:none}
+.bw-pas{margin:0 0 12px}
+.bw-pas .btn{width:100%}
+.bw-pas p{margin:8px 0 0}
+.bw-waarsch{font-size:12.5px;line-height:1.4;color:var(--danger,#c62828);margin:0 0 8px}
+.bw-pas .bw-waarsch:first-child{margin:0 0 8px}
+@media print{.bb-past-niet{display:none!important}.bb.past-niet{outline:none!important}}

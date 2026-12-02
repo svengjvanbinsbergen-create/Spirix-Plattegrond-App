@@ -362,3 +362,9 @@ body.calmode header.top{box-shadow:inset 0 -3px 0 #C8102E}
 .tab.plus{color:var(--green);font-weight:700;border:1px dashed #bfd6c9}
 .home-brand{display:flex;align-items:center;gap:12px}
 a.btn{text-decoration:none;color:inherit}
+
+/* één regel direct na het inlezen: hoeveel muren er zijn herkend (sluiten met ✕) */
+.banner.info{background:#eef4fb;border-color:#bcd3ee;color:#1d3f66;font-weight:600}
+.banner.info .bn-t{flex:1;min-width:0}
+.banner.info .btn{flex:none;line-height:1}
+#draftBanner:not([hidden]) ~ .banner.info,.banner.off:not([hidden]) ~ .banner.info{top:62px}
