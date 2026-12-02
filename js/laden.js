@@ -14,11 +14,17 @@ const Bewaren = (() => {
   let basisStatus = '';
   let rec = null, timer = null, bezig = false, nogEens = false, basis = '', herladen = false, kanaal = null, weg = false, wijzigingen = 0;
   function schrijf(){
+    try { if (typeof STATUS !== 'undefined') STATUS.controleer(); } catch(e){}   // eslint-disable-line no-undef
     rec.data = JSON.parse(JSON.stringify(DATA));   // eslint-disable-line no-undef
     // de projectnaam is van het startscherm (los van de bedrijfsnaam op de plattegronden); bewaarAls neemt hem over uit de opslag
     return Opslag.bewaarAls(rec, basis).then(r => {
       if (r.ok){ basis = Opslag.stempel(rec); try { if (kanaal) kanaal.postMessage({id, stempel: basis}); } catch(e){}
-        basisStatus = statusVan(rec.data.settings); }
+        basisStatus = statusVan(rec.data.settings);
+        // de opslag bewaakt de status ook (vingerafdruk, laatste versie): wat daar is bewaard, geldt hier ook
+        const S = DATA.settings;   // eslint-disable-line no-undef
+        if (JSON.stringify(rec.data.settings.revisie || null) !== JSON.stringify(S.revisie || null)){ S.revisie = JSON.parse(JSON.stringify(rec.data.settings.revisie));
+          try { STATUS.toon(); } catch(e){} }   // eslint-disable-line no-undef
+      }
       return r;
     });
   }
@@ -40,7 +46,8 @@ const Bewaren = (() => {
     const t = v => (v && v.t) || '', mijnVeranderd = statusVan(mijn) !== basisStatus;
     if (!mijnVeranderd || t(zij.revisie) > t(mijn.revisie)){
       mijn.revisie = zij.revisie; mijn.vastgesteld = zij.vastgesteld || '';
-      try { if (typeof STATUS !== 'undefined'){ STATUS.meet(); STATUS.toon(); } } catch(e){}   // eslint-disable-line no-undef
+      // de status van daar hoort bij de inhoud van daar: met mijn (andere) inhoud wordt het concept, volgende versie
+      try { if (typeof STATUS !== 'undefined') STATUS.overgenomen(); } catch(e){}   // eslint-disable-line no-undef
     }
   }
   function herlaad(){ herladen = true; onthoudStand(); location.reload(); }

@@ -132,12 +132,17 @@
       if (na ? !zelfde(nu, na) : !!nu){ toast(`Ongedaan maken kan niet meer: "${naamVan(nu || na || voor)}" is intussen ${nu ? 'gewijzigd' : 'verwijderd'}.`); lijst(); return; }
     }
     for (const [voor, na] of h.paren){
-      if (!voor){ await Opslag.verwijder(na.id); meld({id: na.id, weg: true, definitief: true}); }
-      else { await Opslag.terugzetten(kopie(voor)); meld(voor.prullenbak ? {id: voor.id, weg: true} : {id: voor.id, stempel: Opslag.stempel(voor), terug: true}); }
+      if (!voor){ await Opslag.verwijder(na.id); meld({id: na.id, weg: true, definitief: true}); continue; }
+      const terug = kopie(voor), nu = await Opslag.lees(voor.id);
+      // de laatst vastgestelde versie gaat nooit omlaag: een ongedaan gemaakte vaststelling blijft meetellen (versie N is uitgegeven)
+      if (terug.data && terug.data.settings && nu){ const r0 = JSON.stringify(terug.data.settings.revisie || null); Revisie.hoogste(terug.data.settings, inst(nu).revisie);
+        if (JSON.stringify(terug.data.settings.revisie || null) !== r0) terug.stempel = Opslag.nieuwId(); }
+      await Opslag.terugzetten(terug); meld(voor.prullenbak ? {id: voor.id, weg: true} : {id: voor.id, stempel: Opslag.stempel(terug), terug: true});
+      h.paren[0][0] = h.paren[0][0] === voor ? terug : h.paren[0][0];
     }
     const v = h.paren[0][0]; if (v) inBak = !!v.prullenbak && inBak; await lijst(v && !v.prullenbak ? v.id : null);
     // zeg wat er ongedaan is gemaakt én hoe het nu is (bij een status: "… is weer Vastgesteld · versie 3")
-    const na = h.paren[0][1], nu = v && na && JSON.stringify(inst(v).revisie || null) !== JSON.stringify(inst(na).revisie || null) ? ` "${naamVan(v)}" is weer ${Revisie.label(inst(v))}.` : '';
+    const na = h.paren[0][1], nu = v && na && JSON.stringify(inst(v).revisie || null) !== JSON.stringify(inst(na).revisie || null) ? ` "${naamVan(v)}" is nu ${Revisie.label(inst(v))}.` : '';
     toast(`Ongedaan gemaakt: ${h.tekst.charAt(0).toLowerCase() + h.tekst.slice(1)}.${nu}`);
   }
 
@@ -214,7 +219,7 @@
     d.querySelector(`input[value="${v.status}"]`).checked = true;
     // een vastgesteld plan toont wat er is vastgesteld (ook zonder datum); een concept stelt vandaag en de volgende versie voor
     $('#stDatum').value = v.status === 'vastgesteld' ? v.datum || '' : Revisie.vandaag(); $('#stVersie').value = Revisie.volgende(s); $('#stDoor').value = s.vastgesteld || '';
-    $('#stHint').textContent = (v.laatste ? `Laatst vastgestelde versie: ${v.laatste}. Opnieuw vaststellen kan met versie ${min} of hoger. ` : '') + 'De revisiedatum op de bladen wordt de datum van vaststellen.';
+    $('#stHint').textContent = (v.laatste ? `Laatst vastgestelde versie: ${v.laatste}. Opnieuw vaststellen kan met versie ${min} of hoger. ` : '') + 'De datum van vaststellen staat onderaan op elk blad ("Vastgesteld op …"); de revisiedatum per gebouwdeel blijft.';
     $('#stVersie').setCustomValidity('');
     $('#stVersie').oninput = () => $('#stVersie').setCustomValidity('');
     const bij = () => { const vast = d.querySelector('input[value="vastgesteld"]').checked; $('#stVast').classList.toggle('uit', !vast); $('#stDatum').disabled = $('#stVersie').disabled = $('#stDoor').disabled = !vast; };
@@ -355,7 +360,10 @@
       // de projectnaam uit de reservekopie blijft (schema 2: niet opnieuw vervangen door de bedrijfsnaam); een plan zonder status
       // (uit de vorige versie) krijgt die uit wat het had
       Revisie.migreer(d);
-      await Opslag.bewaar({id: Opslag.nieuwId(), naam: pn, adres: o.adres || '', gemaakt: new Date().toISOString(), schema: 2, data: d}); Opslag.vastzetten(); lijst(); return;
+      // dezelfde reservekopie nog eens terugzetten: herkenbaar als "(hersteld)", zodat je de twee uit elkaar houdt
+      const namen = new Set((await Opslag.alle()).map(x => x.naam)); let naamN = pn;
+      for (let i = 1; namen.has(naamN); i++) naamN = `${pn} (hersteld${i > 1 ? ' ' + i : ''})`;
+      await Opslag.bewaar({id: Opslag.nieuwId(), naam: naamN, adres: o.adres || '', gemaakt: new Date().toISOString(), schema: 2, data: d}); Opslag.vastzetten(); lijst(); return;
     }
     if (/\.(png|jpe?g|webp|gif|bmp|heic|pdf|dxf|dwg)$/.test(naam) || /^image\//.test(f.type) || f.type === 'application/pdf'){ nieuw(f); return; }
     await vraag('Dit bestandstype ken ik niet. Kies een foto of scan (PNG of JPG), een PDF of een DXF-tekening.', 'Oké', null);

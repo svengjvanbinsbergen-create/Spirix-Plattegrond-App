@@ -35,7 +35,7 @@ async function opzetten(){
   return { basis: `http://127.0.0.1:${poort}`, stop(){ pr.kill(); fs.rmSync(root, { recursive: true, force: true }); } };
 }
 
-const IDS = ['p1', 'p2', 'p3', 'p4'];
+const IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'];
 async function openEd(ctx, url, id, pfouten){
   const pg = await ctx.newPage(); pg.on('pageerror', e => pfouten.push(id + ': ' + e));
   await pg.goto(url + '/bewerken.html?p=' + id);
@@ -81,6 +81,9 @@ async function bladen(pg){
       await mk('p2', 'Frico Leeuwarden', 'Frico Leeuwarden', 'Zuivelweg 2, Leeuwarden', '', [deel('d3', 'Hal', '05-11-2026')]);
       await mk('p3', 'Garage Hoekstra', 'Garage Hoekstra', 'Dorpsstraat 1', 'Directie', [deel('d4', 'Werkplaats', '')]);
       await mk('p4', 'Locatie Zuid (import)', 'Frico Leeuwarden', 'Zuidweg 9', 'Brandweer-adviseur', [deel('d5', 'Magazijn', '20-11-2026')]);
+      // spaties om de naam (A drukte die letterlijk af) en een revisiedatum in de toekomst (geen datum van vaststellen)
+      await mk('p5', 'Spaties BV', 'Spaties BV', 'Laan 5', '  Directie  ', [deel('d6', 'Hal', '02-03-2026')]);
+      await mk('p6', 'Toekomst BV', 'Toekomst BV', 'Laan 6', 'QHSE', [deel('d7', 'Hal', '10-11-2026'), deel('d8', 'Loods', '01-01-2031')]);
     });
     await pg.close();
     // in A bewerken: eigen indeling (ook een blok half buiten het blad, wat A toeliet), een regel met {bedrijf}, een symbool
@@ -116,7 +119,10 @@ async function bladen(pg){
     ok(/^Concept/.test(k.p2.status), 'p2 (geen "vastgesteld door"): Concept in de app', k.p2);
     ok(/^Vastgesteld versie 1 · Directie$/.test(k.p3.status), 'p3 (geen revisiedatum): Vastgesteld, versie 1, zonder datum', k.p3);
     ok(/^Vastgesteld versie 1 · 20 november 2026 · Brandweer-adviseur$/.test(k.p4.status), 'p4: Vastgesteld, versie 1, 20 november 2026', k.p4);
+    ok(/^Vastgesteld versie 1 · 2 maart 2026 · Directie$/.test(k.p5.status), 'p5 (spaties om de naam): Vastgesteld, op de kaart zonder spaties', k.p5);
+    ok(/^Vastgesteld versie 1 · 10 november 2026 · QHSE$/.test(k.p6.status), 'p6: een revisiedatum in de toekomst (2031) telt niet als datum van vaststellen', k.p6);
     const namenB = Object.fromEntries(IDS.map(id => [id, k[id].naam]));
+    ok(/ · Vastgesteld:   Directie  $/.test(fA.p5.part[0].split(' | ').find(x => /Vastgesteld/.test(x)) || ''), 'A drukte de spaties letterlijk af', fA.p5.part[0]);
     ok(IDS.every(id => Object.values(namenA).includes(namenB[id])) && namenB.p4 === 'Frico Leeuwarden', 'projectnamen zoals A ze op het startscherm liet zien', { namenA, namenB });
     if (shots) await pg.screenshot({ path: path.join(shots, 'upgrade-B-start.png'), fullPage: true });
     await pg.close();

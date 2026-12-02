@@ -1,6 +1,6 @@
 "use strict";
 /* Spirix Plattegrond · status van het plan in de tekentafel: concept of vastgesteld (datum, versie, door wie).
-   Eén bron met het startscherm en de voettekst op het blad: DATA.settings.revisie {status, versie, datum, laatste, oud, t} en
+   Eén bron met het startscherm en de voettekst op het blad: DATA.settings.revisie {status, versie, datum, laatste, hash, oud, t} en
    DATA.settings.vastgesteld (door wie). Draait na editor.js, blad.js en navigatie.js.
    - Bovenaan staat de status als knop; die opent een venster om hem te veranderen (een stap in Ongedaan maken).
    - Wijzig je een vastgesteld plan (tekening, teksten of indeling van het blad), dan wordt het vanzelf weer concept, met het
@@ -10,11 +10,18 @@ const STATUS = (() => {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const S = () => DATA.settings;
-  // de inhoud van het plan zonder de status zelf. "Vastgesteld door" hoort er wél bij: een andere naam onder een vastgesteld
-  // plan is een wijziging (weer concept, volgende versie), net als elke andere
-  const inhoud = () => { const o = JSON.parse(snapshot()); delete o.s.revisie; return JSON.stringify(o); };
-  let basis = null, herstel = false, timer = null;
-  const meet = () => { basis = Revisie.van(S()).status === 'vastgesteld' ? inhoud() : null; };
+  // Vastgesteld = de inhoud heeft nog de vingerafdruk van het moment van vaststellen (Revisie.hash: alles wat op de bladen
+  // komt, ook de onderlegger, maten, legenda en "vastgesteld door"). piek = hoogste ooit vastgestelde versie in dit tabblad.
+  let herstel = false, timer = null, piek = 0;
+  const bijPiek = () => { const v = Revisie.van(S()); piek = Math.max(piek, v.laatste || 0, v.status === 'vastgesteld' ? v.versie : 0); };
+  // bij het openen: wat de tekentafel en het blad zelf aanvullen (standaardteksten, standaardindeling) eerst aanmaken, en dan
+  // de vingerafdruk van wat er nu staat als uitgangspunt nemen (alleen in het geheugen; bewaard wordt pas bij een wijziging).
+  // Elke schrijfactie (startscherm, ander tabblad, bestand) controleert de vingerafdruk al bij het bewaren.
+  function meet(){
+    try { const T = S(); if (!T.texts && typeof DEFAULT_TEXTS !== 'undefined') T.texts = JSON.parse(JSON.stringify(DEFAULT_TEXTS)); if (typeof BLAD !== 'undefined'){ BLAD.sjabloon(false); BLAD.sjabloon(true); } } catch(e){}   // eslint-disable-line no-undef
+    const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld') r.hash = Revisie.hash(DATA);
+    bijPiek();
+  }
 
   function toon(){
     let b = $('#statusKnop');
@@ -24,7 +31,7 @@ const STATUS = (() => {
     b.classList.toggle('vast', vast);
     // op een smal scherm (tablet) alleen het bolletje en het versienummer, zodat de tabbladen van de gebouwdelen ruimte houden
     b.classList.toggle('mv', !!v.versie);
-    b.innerHTML = `<span class="stip" aria-hidden="true"></span><span class="stw">${vast ? 'Vastgesteld' : 'Concept'}</span>${v.versie ? ` <small>v${esc(v.versie)}</small>` : ''}`;
+    b.innerHTML = `<span class="stip" aria-hidden="true"></span><span class="stw" data-k="${vast ? 'Vastg.' : 'Concept'}">${vast ? 'Vastgesteld' : 'Concept'}</span>${v.versie ? ` <small>v${esc(v.versie)}</small>` : ''}`;
     b.title = (vast ? `Vastgesteld${v.datum ? ' op ' + Revisie.dag(v.datum) : ''}${S().vastgesteld ? ' door ' + S().vastgesteld : ''}, versie ${v.versie}. Wijzig je het plan, dan wordt het weer concept.` : `Concept${v.versie ? ', versie ' + v.versie + ' in bewerking' : ''}. Klaar? Stel het plan vast.`) + ' Klik om de status te veranderen.';
     b.setAttribute('aria-label', 'Status van het plan: ' + Revisie.label(S()) + '. Status veranderen');
   }
@@ -54,9 +61,9 @@ const STATUS = (() => {
         if (proef.fout){ const x = $('#seVersie'); x.setCustomValidity(proef.fout); x.reportValidity(); x.focus(); x.select(); return; }
         d.close();
         if (!proef.gewijzigd) return;
-        pushUndo(); const nieuw = Revisie.kies(DATA, keuze).status; meet(); markDirty(); toon(); herteken(); try { renderProps(); } catch(e){}   // eslint-disable-line no-undef
+        pushUndo(); const nieuw = Revisie.kies(DATA, keuze).status; bijPiek(); markDirty(); toon(); herteken(); try { renderProps(); } catch(e){}   // eslint-disable-line no-undef
         // (de revisiedatum in het paneel volgt de datum van vaststellen)
-        melding(vast ? `Vastgesteld: versie ${nieuw.versie}, ${Revisie.dag(nieuw.datum)}. Dat staat nu onderaan op elk blad, en de revisiedatum van elk gebouwdeel is ${Revisie.revVan(nieuw.datum)}.` : `Het plan is concept${nieuw.versie ? ', versie ' + nieuw.versie : ''}. Op het blad staat nu CONCEPT.`);
+        melding(vast ? `Vastgesteld: versie ${nieuw.versie}, ${Revisie.dag(nieuw.datum)}. Dat staat nu onderaan op elk blad.` : `Het plan is concept${nieuw.versie ? ', versie ' + nieuw.versie : ''}. Op het blad staat nu CONCEPT.`);
       };
     }
     function bij(){ const vast = d.querySelector('input[value=vastgesteld]').checked; $('#seVast').style.opacity = vast ? '' : '.45'; ['seDatum', 'seVersie', 'seDoor'].forEach(i => { $('#' + i).disabled = !vast; }); }
@@ -64,30 +71,33 @@ const STATUS = (() => {
     d.querySelector(`input[value=${v.status}]`).checked = true;
     $('#seDatum').value = v.status === 'vastgesteld' ? v.datum || '' : Revisie.vandaag(); $('#seVersie').value = Revisie.volgende(S()); $('#seDoor').value = S().vastgesteld || '';
     $('#seVersie').setCustomValidity(''); $('#seVersie').oninput = () => $('#seVersie').setCustomValidity('');
-    $('#seHint').textContent = (v.laatste ? `Laatst vastgestelde versie: ${v.laatste}. Opnieuw vaststellen kan met versie ${Revisie.minimum(S())} of hoger. ` : '') + 'De revisiedatum op de bladen wordt de datum van vaststellen.';
+    $('#seHint').textContent = (v.laatste ? `Laatst vastgestelde versie: ${v.laatste}. Opnieuw vaststellen kan met versie ${Revisie.minimum(S())} of hoger. ` : '') + 'De datum van vaststellen staat onderaan op elk blad ("Vastgesteld op …"); de revisiedatum per gebouwdeel blijft.';
     bij(); d.showModal(); d.querySelector('input[name=seStatus]:checked').focus();
   }
   const melding = t => { try { NAV.toast(t, {sluit: true, ms: 9000}); } catch(e){ try { flash(t); } catch(x){} } };
   // de voettekst op het blad volgt de status
   function herteken(){ try { if (!$('#printView').hidden) renderPrint(); } catch(e){} }   // eslint-disable-line no-undef
 
-  // een wijziging aan een vastgesteld plan: weer concept, met het volgende versienummer (eenmalig, met een melding)
-  function controleer(){
-    if (herstel || Revisie.van(S()).status !== 'vastgesteld'){ if (Revisie.van(S()).status !== 'vastgesteld') basis = null; return; }
-    if (basis == null){ meet(); return; }   // net vastgesteld (bijv. teruggezet of overgenomen): dit is het uitgangspunt
-    if (inhoud() === basis) return;
-    const oud = Revisie.van(S()), nieuw = Revisie.naWijziging(S());
-    S().revisie = nieuw; basis = null; md(); toon(); herteken();   // ook de nieuwe status bewaren
-    melding(`Dit plan was vastgesteld (versie ${oud.versie}). Door deze wijziging is het weer concept, versie ${nieuw.versie}. Stel het opnieuw vast als het klaar is (status bovenaan). Ctrl+Z zet de wijziging en de status terug.`);
+  // een vastgesteld plan waarvan de inhoud niet meer klopt met wat er is vastgesteld: concept, volgende versie (met een melding)
+  function controleer(stil){
+    if (herstel || Revisie.van(S()).status !== 'vastgesteld') return false;
+    const oud = Revisie.van(S());
+    if (!Revisie.controleer(DATA)) return false;
+    const nieuw = Revisie.van(S()); md(); toon(); herteken();   // ook de nieuwe status bewaren
+    if (!stil) melding(`Dit plan was vastgesteld (versie ${oud.versie}). Door deze wijziging is het weer concept, versie ${nieuw.versie}. Stel het opnieuw vast als het klaar is (status bovenaan). Ctrl+Z zet de wijziging en de status terug.`);
+    return true;
   }
   const md = markDirty;
   // meteen (niet later): wie direct daarna bewaart, bewaart de nieuwe status mee. Alleen bij een vastgesteld plan kost dit iets.
   // en nog eens even later: veel bewerkingen zetten eerst een stap (pushUndo, die markDirty aanroept) en veranderen daarna pas iets
   markDirty = function(){ const r = md.apply(this, arguments); controleer(); clearTimeout(timer); timer = setTimeout(() => { controleer(); toon(); }, 60); return r; };
-  // ongedaan maken / opnieuw: de status komt mee terug uit de geschiedenis; daarna geldt die als nieuw uitgangspunt
-  const om = f => function(){ herstel = true; clearTimeout(timer); try { return f.apply(this, arguments); } finally { herstel = false; meet(); toon(); } };
+  // ongedaan maken / opnieuw: de status komt mee terug uit de geschiedenis (met de vingerafdruk), maar de laatst vastgestelde
+  // versie gaat nooit omlaag; klopt de inhoud niet met de status, dan concept
+  const om = f => function(){ herstel = true; clearTimeout(timer); try { return f.apply(this, arguments); } finally { herstel = false; Revisie.hoogste(S(), {laatste: piek}); controleer(true); bijPiek(); toon(); herteken(); } };
   undo = om(undo); redo = om(redo);
 
   meet(); toon();
-  return {toon, venster, meet, get basis(){ return basis; }};
+  return {toon, venster, meet, controleer, get piek(){ return piek; },
+    // status uit een ander tabblad overgenomen ("Mijn versie bewaren"): die geldt alleen voor de inhoud die daar is vastgesteld
+    overgenomen(){ Revisie.hoogste(S(), {laatste: piek}); controleer(); bijPiek(); toon(); herteken(); }};
 })();

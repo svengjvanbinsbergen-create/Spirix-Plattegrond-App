@@ -134,8 +134,7 @@ async function scenario(br, basis, W, H, shots){
   ok(/^Vastgesteld v4$/.test(await pil(pg)), 'vastgesteld als versie 4');
   await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap');
   ok(/Vastgesteld op 2 december 2026 door QHSE-manager J\. de Boer · versie 4/.test(await voet(pg)), 'blad volgt de nieuwe status', await voet(pg));
-  ok(/Revisie 02-12-2026/.test(await voet(pg)) && await pg.evaluate(() => DATA.parts.every(p => p.rev === '02-12-2026')), 'één datum: de revisiedatum van elk gebouwdeel volgt de datum van vaststellen', await voet(pg));
-  ok(await pg.evaluate(() => document.getElementById('pRev').value) === '02-12-2026', 'ook in het paneel van het gebouwdeel');
+  ok(/Revisie 01-11-2026/.test(await voet(pg)) && await pg.evaluate(() => DATA.parts.every(p => p.rev === '01-11-2026')), 'de revisiedatum per gebouwdeel blijft; de datum van vaststellen staat apart ("Vastgesteld op")', await voet(pg));
   ok(await pg.evaluate(() => document.querySelectorAll('#pvPages .blad-concept').length) === 0, 'vastgesteld: geen CONCEPT op het blad');
   await pg.click('#pvBack');
   // versies gaan nooit terug: opnieuw vaststellen vraagt een hogere versie
@@ -148,15 +147,20 @@ async function scenario(br, basis, W, H, shots){
   await shot(pg, 'versie-terug-geweigerd');
   await pg.fill('#seVersie', '5'); await pg.click('#seKnop'); await pg.waitForTimeout(150);
   ok(await pg.evaluate(() => !document.getElementById('dlgStatusEd').open && DATA.settings.revisie.versie === 5 && DATA.settings.vastgesteld === 'Directie') && /^Vastgesteld v5$/.test(await pil(pg)), 'versie 5: opnieuw vastgesteld door Directie');
+  await pg.evaluate(() => Bewaren.nu());
+  // ongedaan maken laat de laatst vastgestelde versie niet zakken: versie 5 is uitgegeven (misschien al afgedrukt)
   await pg.keyboard.press('Control+z'); await pg.waitForTimeout(100);
-  ok(/^Vastgesteld v4$/.test(await pil(pg)), 'Ctrl+Z: terug naar v4');
-  // concept v5 -> vaststellen met versie 4 kan niet meer
-  await pg.click('#statusKnop'); await pg.check('#dlgStatusEd input[value=concept]'); await pg.click('#seKnop'); await pg.waitForTimeout(100);
+  s = await pg.evaluate(() => DATA.settings.revisie);
+  ok(/^Concept v6$/.test(await pil(pg)) && s.laatste === 5 && await pg.evaluate(() => DATA.settings.vastgesteld) === 'QHSE-manager J. de Boer', 'Ctrl+Z na vaststellen v5: inhoud terug, maar concept v6 (laatste blijft 5)', s);
   await pg.click('#statusKnop'); await pg.check('#dlgStatusEd input[value=vastgesteld]');
-  ok(await pg.evaluate(() => document.getElementById('seVersie').value === '5'), 'na concept v5 stelt vaststellen versie 5 voor');
-  await pg.fill('#seVersie', '4'); await pg.click('#seKnop'); await pg.waitForTimeout(100);
-  ok(await pg.evaluate(() => document.getElementById('dlgStatusEd').open && DATA.settings.revisie.status === 'concept'), 'versie 4 terug vaststellen: geweigerd');
+  ok(await pg.evaluate(() => document.getElementById('seVersie').value === '6'), 'vaststellen stelt dan versie 6 voor');
+  await pg.fill('#seVersie', '5'); await pg.click('#seKnop'); await pg.waitForTimeout(100);
+  ok(await pg.evaluate(() => document.getElementById('dlgStatusEd').open && DATA.settings.revisie.status === 'concept'), 'versie 5 nog eens vaststellen (na ongedaan maken): geweigerd');
+  await pg.fill('#seVersie', '2'); await pg.click('#seKnop'); await pg.waitForTimeout(100);
+  ok(await pg.evaluate(() => document.getElementById('dlgStatusEd').open), 'versie 2: geweigerd');
   await pg.click('#dlgStatusEd .dlg-b [data-x]');
+  await pg.evaluate(() => Bewaren.nu());
+  ok((await pg.evaluate(() => Opslag.lees('va'))).data.settings.revisie.laatste === 5, 'ook bewaard: laatste 5');
 
   // een concept afdrukken: eerst een vraag, en CONCEPT op het blad
   await pg.evaluate(() => { window.__afgedrukt = 0; window.print = () => { window.__afgedrukt++; }; });
@@ -166,7 +170,7 @@ async function scenario(br, basis, W, H, shots){
   ok(await pg.evaluate(() => { const e = document.querySelector('#pvPages .blad-concept'); return getComputedStyle(e).pointerEvents === 'none' && e.textContent === 'CONCEPT'; }), 'de markering zit klikken niet in de weg');
   await shot(pg, 'blad-concept-markering');
   await pg.click('#pvGo'); await pg.waitForTimeout(150);
-  ok(await pg.evaluate(() => document.getElementById('dlgPast').open && /Dit plan is nog Concept v5 — toch afdrukken\?/.test(document.getElementById('pastTekst').textContent)), 'Afdrukken: eerst "Dit plan is nog Concept v5 — toch afdrukken?"', await pg.evaluate(() => (document.getElementById('pastTekst') || {}).textContent));
+  ok(await pg.evaluate(() => document.getElementById('dlgPast').open && /Dit plan is nog Concept v6 — toch afdrukken\?/.test(document.getElementById('pastTekst').textContent)), 'Afdrukken: eerst "Dit plan is nog Concept v6 — toch afdrukken?"', await pg.evaluate(() => (document.getElementById('pastTekst') || {}).textContent));
   await shot(pg, 'concept-afdrukvraag');
   await pg.click('#pastKnoppen button:has-text("Annuleren")'); await pg.waitForTimeout(100);
   ok(await pg.evaluate(() => window.__afgedrukt) === 0, 'Annuleren: niet afgedrukt');
@@ -175,8 +179,8 @@ async function scenario(br, basis, W, H, shots){
   await pg.click('#pastKnoppen button:has-text("Toch afdrukken")'); await pg.waitForTimeout(150);
   ok(await pg.evaluate(() => window.__afgedrukt) === 1, 'Toch afdrukken: afgedrukt (met CONCEPT)');
   await pg.click('#pvBack');
-  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(100);
-  ok(/^Vastgesteld v4$/.test(await pil(pg)), 'Ctrl+Z: weer vastgesteld v4');
+  await pg.click('#statusKnop'); await pg.check('#dlgStatusEd input[value=vastgesteld]'); await pg.fill('#seDatum', '2026-12-02'); await pg.click('#seKnop'); await pg.waitForTimeout(150);
+  ok(/^Vastgesteld v6$/.test(await pil(pg)), 'vastgesteld als versie 6');
   await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap');
   await pg.click('#pvGo'); await pg.waitForTimeout(150);
   ok(await pg.evaluate(() => !document.getElementById('dlgPast').open && window.__afgedrukt === 2), 'vastgesteld: afdrukken zonder vraag');
@@ -188,10 +192,10 @@ async function scenario(br, basis, W, H, shots){
   await pg.keyboard.press('Control+z'); await pg.waitForTimeout(100);
   ok(await pg.evaluate(n => P().symbols.length === n && /Ctrl\+Z werkt hier op de indeling.*sluit eerst het afdrukvoorbeeld/.test(document.getElementById('bwMelding').textContent), nSym), 'afdrukvoorbeeld: Ctrl+Z laat de tekening staan en zegt "sluit eerst het afdrukvoorbeeld"', await pg.evaluate(() => (document.getElementById('bwMelding') || {}).textContent));
   await pg.click('#pvBack'); await pg.keyboard.press('Control+z'); await pg.waitForTimeout(150);
-  ok(await pg.evaluate(n => P().symbols.length === n - 1, nSym) && /^Vastgesteld v4$/.test(await pil(pg)), 'op de tekentafel maakt Ctrl+Z de tekening wel ongedaan');
+  ok(await pg.evaluate(n => P().symbols.length === n - 1, nSym) && /^Vastgesteld v6$/.test(await pil(pg)), 'op de tekentafel maakt Ctrl+Z de tekening wel ongedaan (en het plan is weer vastgesteld v6)');
   await pg.evaluate(() => Bewaren.nu());
   const rec = await pg.evaluate(() => Opslag.lees('va'));
-  ok(rec.data.settings.revisie.versie === 4 && rec.naam === 'Frico' && rec.data.settings.bedrijf === 'Zuivelfabriek Frico', 'bewaard: status, projectnaam en bedrijfsnaam blijven elk van zichzelf');
+  ok(rec.data.settings.revisie.versie === 6 && rec.naam === 'Frico' && rec.data.settings.bedrijf === 'Zuivelfabriek Frico', 'bewaard: status, projectnaam en bedrijfsnaam blijven elk van zichzelf');
   await pg.close();
 
   // concept-plan: geen "vastgesteld door" op het blad, ook al is die naam ingevuld

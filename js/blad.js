@@ -177,11 +177,12 @@ const BLAD = (() => {
     const T = sjabloon(cal), th = cal ? 0 : (o && o.rot) || 0;
     return paginaOpen(T, cal) + T.blokken.map(b => blokHTML(T, b, p, o, cal, th, sel)).join('') + conceptHTML(T) + '</div>';
   }
-  // een concept krijgt een duidelijke maar rustige markering schuin over het blad (in de hoofdkleur, licht), en nooit bij vastgesteld
+  // een concept krijgt een duidelijke markering schuin over het blad (donker met een witte rand, ook zichtbaar op een donkere
+  // onderlegger en in grijs), en nooit bij vastgesteld
   function conceptHTML(T){
     if (!Revisie.markeren(DATA.settings)) return '';
     const v = Revisie.van(DATA.settings), [W, H] = maat(T), hoek = -Math.atan2(H, W) * 180 / Math.PI;
-    return `<div class="blad-concept" title="Concept${v.versie ? ', versie ' + esc(v.versie) : ''}: nog niet vastgesteld" style="--hk:${esc(T.hoofdkleur || '#E5197E')}"><span style="transform:rotate(${hoek.toFixed(1)}deg);font-size:${Math.round(Math.min(W, H) * 0.2)}mm">CONCEPT</span></div>`;
+    return `<div class="blad-concept" title="Concept${v.versie ? ', versie ' + esc(v.versie) : ''}: nog niet vastgesteld"><span style="transform:rotate(${hoek.toFixed(1)}deg);font-size:${Math.round(Math.min(W, H) * 0.2)}mm">CONCEPT</span></div>`;
   }
 
   /* ---------- tekst die niet past ----------

@@ -170,10 +170,11 @@ async function scenario(br, basis, W, H, shots){
   await shot('versie-terug');
   await pg.keyboard.press('Escape'); await wacht(pg, 50);
   await pg.keyboard.press('Control+z'); await wacht(pg);
-  ok(/^Ongedaan gemaakt: status van "Bakkerij De Vries": concept, versie 3\. "Bakkerij De Vries" is weer Vastgesteld · versie 2\./.test(await toastTekst(pg)), 'Ctrl+Z na een statuswijziging: melding zegt wat ongedaan is en hoe het nu is', await toastTekst(pg));
+  ok(/^Ongedaan gemaakt: status van "Bakkerij De Vries": concept, versie 3\. "Bakkerij De Vries" is nu Vastgesteld · versie 2\./.test(await toastTekst(pg)), 'Ctrl+Z na een statuswijziging: melding zegt wat ongedaan is en hoe het nu is', await toastTekst(pg));
   await shot('status-ongedaan');
   await pg.keyboard.press('Control+z'); await wacht(pg);
-  ok(Revisie_concept(await record(pg, 'k0')), 'twee keer Ctrl+Z: weer zoals het was');
+  r = await record(pg, 'k0');
+  ok(r.data.settings.revisie.status === 'concept' && r.data.settings.revisie.laatste === 2 && r.data.settings.revisie.versie === 3, 'twee keer Ctrl+Z: weer concept, maar versie 2 blijft uitgegeven (laatste 2, nu versie 3)', r.data.settings.revisie);
 
   // dupliceren: concept, zonder "vastgesteld door", revisiedata en controles
   await pg.click('.proj[data-id="k1"] .meer'); await pg.click('.pmenu [data-a="dup"]'); await wacht(pg, 200);
@@ -244,8 +245,9 @@ async function scenario(br, basis, W, H, shots){
   ok(/ander tabblad/.test(vraagT), 'tekentafel: conflict wordt gevraagd (de status is elders veranderd)');
   await t3.click('#dlgBewaren button:has-text("Mijn versie bewaren")'); await wacht(t3, 400);
   r = await record(pg, 'k0');
-  ok(r.naam === 'Bakkerij De Vries – filiaal' && r.data.settings.revisie.status === 'vastgesteld' && r.data.settings.revisie.versie === 5 && r.data.parts[0].symbols.some(y => y.id === 'yX'), '"Mijn versie bewaren": tekening van de tekentafel, naam en status van het startscherm', { naam: r.naam, rev: r.data.settings.revisie });
-  ok(await t3.evaluate(() => /Vastgesteld/.test(document.getElementById('statusKnop').textContent) && /v5/.test(document.getElementById('statusKnop').textContent)), 'de tekentafel toont daarna de status van het startscherm');
+  // de vaststelling (v5) hoort bij de inhoud van het startscherm, niet bij mijn tekening: die wordt concept v6 (laatste 5)
+  ok(r.naam === 'Bakkerij De Vries – filiaal' && r.data.settings.revisie.status === 'concept' && r.data.settings.revisie.versie === 6 && r.data.settings.revisie.laatste === 5 && r.data.parts[0].symbols.some(y => y.id === 'yX'), '"Mijn versie bewaren": tekening van de tekentafel en naam van het startscherm; de vaststelling v5 geldt niet voor mijn tekening: concept v6', { naam: r.naam, rev: r.data.settings.revisie });
+  ok(await t3.evaluate(() => document.getElementById('statusKnop').textContent.replace(/\s+/g, ' ').trim() === 'Concept v6'), 'de tekentafel toont daarna Concept v6');
   await t3.close();
 
   // ongedaan maken weigert als het project intussen elders is gewijzigd
@@ -261,12 +263,20 @@ async function scenario(br, basis, W, H, shots){
   // reservekopie terugzetten houdt de projectnaam (niet de bedrijfsnaam)
   await pg.click('.proj[data-id="k2"] .meer'); await pg.click('.pmenu [data-a="naam"]'); await wacht(pg, 80); await pg.keyboard.press('Control+a'); await pg.keyboard.type('Vestiging Noord (kopie terug)'); await pg.keyboard.press('Enter'); await wacht(pg, 200);
   const dl2 = pg.waitForEvent('download'); await pg.click('.proj[data-id="k2"] [data-a="kopie"]'); const dlx = await dl2, bestand = path.join(require('os').tmpdir(), `pg-test-${process.pid}-${dlx.suggestedFilename()}`); await dlx.saveAs(bestand);
-  await pg.setInputFiles('#fImport', bestand); await wacht(pg, 400); try { fs.unlinkSync(bestand); } catch(e){}
-  const terug = await pg.evaluate(() => Opslag.alle().then(l => l.filter(r => r.id !== 'k2' && r.naam === 'Vestiging Noord (kopie terug)').map(r => ({ id: r.id, schema: r.schema, bedrijf: r.data.settings.bedrijf }))));
+  // het project raakt kwijt (definitief weg); de reservekopie terugzetten geeft het terug onder zijn projectnaam
+  await pg.evaluate(async () => { await Opslag.verwijder('k2'); }); await pg.reload(); await wacht(pg, 250);
+  await pg.setInputFiles('#fImport', bestand); await wacht(pg, 400);
+  const NM = 'Vestiging Noord (kopie terug)';
+  const terug = await pg.evaluate(nm => Opslag.alle().then(l => l.filter(r => r.naam === nm).map(r => ({ id: r.id, schema: r.schema, bedrijf: r.data.settings.bedrijf }))), NM);
   const kaartNaam = terug[0] && await pg.textContent(`.proj[data-id="${terug[0].id}"] .pnaam`);
-  ok(terug.length === 1 && terug[0].schema === 2 && kaartNaam === 'Vestiging Noord (kopie terug)' && terug[0].bedrijf !== kaartNaam, 'hernoemen → reservekopie → terugzetten: de projectnaam blijft (schema 2)', { terug, kaartNaam });
+  ok(terug.length === 1 && terug[0].schema === 2 && kaartNaam === NM && terug[0].bedrijf !== kaartNaam, 'hernoemen → reservekopie → terugzetten: de projectnaam blijft (schema 2)', { terug, kaartNaam });
   await pg.reload(); await wacht(pg, 250);
-  ok(terug[0] && await pg.textContent(`.proj[data-id="${terug[0].id}"] .pnaam`) === 'Vestiging Noord (kopie terug)', 'ook na herladen');
+  ok(terug[0] && await pg.textContent(`.proj[data-id="${terug[0].id}"] .pnaam`) === NM, 'ook na herladen');
+  // dezelfde reservekopie nog eens: "(hersteld)", en daarna "(hersteld 2)"
+  await pg.setInputFiles('#fImport', bestand); await wacht(pg, 400);
+  await pg.setInputFiles('#fImport', bestand); await wacht(pg, 400); try { fs.unlinkSync(bestand); } catch(e){}
+  const namen = await pg.evaluate(nm => Opslag.alle().then(l => l.map(r => r.naam).filter(n => n.startsWith(nm)).sort()), NM);
+  ok(JSON.stringify(namen) === JSON.stringify([NM, NM + ' (hersteld 2)', NM + ' (hersteld)'].sort()), 'nog eens terugzetten: "(hersteld)", "(hersteld 2)"', namen);
 
   // Backspace in het zoekveld wist tekst, geen project
   await pg.fill('#zoek', 'ab'); await pg.keyboard.press('Backspace'); ok(!(await record(pg, 'k0')).prullenbak, 'Backspace in het zoekveld verwijdert geen project');
