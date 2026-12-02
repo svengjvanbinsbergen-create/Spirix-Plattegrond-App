@@ -177,7 +177,8 @@ const Revisie = {
     s.revisie = Revisie.naWijziging(s); return true;
   },
   // de bedrijfsnaam zoals die op de plattegronden komt: de ingevulde bedrijfsnaam, anders de projectnaam ('' als onbekend)
-  drukNaam(data, naam){ const s = data && data.settings || {}; return String(s.bedrijf || '').trim() || String(naam || '').replace(/\s+/g, ' ').trim(); },
+  // overal dezelfde schrijfwijze (spaties samengevoegd, zoals ze ook op het blad staan): bij vaststellen, bij elke controle en bij openen
+  drukNaam(data, naam){ const n = t => String(t || '').replace(/\s+/g, ' ').trim(), s = data && data.settings || {}; return n(s.bedrijf) || n(naam); },
   // laatste gaat nooit omlaag (ook niet door ongedaan maken); een concept zit altijd boven de laatst vastgestelde versie;
   // een "vastgestelde" versie onder de laatste (bijv. teruggezet met ongedaan maken) is niet meer de geldende: concept
   hoogste(s, ...andere){

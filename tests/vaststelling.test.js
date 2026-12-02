@@ -112,6 +112,15 @@ async function open(ctx, basis, id, pfouten){
       { const e = await open(ctx, basis, 'n1', pfouten); ok(await pil(e) === 'Concept v4' && await e.evaluate(() => DATA.settings.bedrijf) === 'Gemeente Y', 'tekentafel: Concept v4, met de nieuwe naam'); await e.close(); }
       await st.keyboard.press('Escape'); await st.click('.proj[data-id="n1"] .pmeta'); await st.keyboard.press('Control+z'); await st.waitForTimeout(300);
       r = await lees(st, 'n1'); ok(r.naam === 'Gemeente X' && r.data.settings.revisie.status === 'vastgesteld' && r.data.settings.revisie.versie === 3, 'Ctrl+Z: oude naam en weer Vastgesteld v3', { naam: r.naam, rev: r.data.settings.revisie });
+      // dubbele spaties in de projectnaam (zonder bedrijfsnaam): overal dezelfde schrijfwijze, dus niet steeds concept
+      await st.evaluate(async () => { const d = nieuwDeel({ id: 'dn2', name: 'Hal', w: 400, h: 300 }); d.locations = [{ id: 'o1', name: 'K', x: 50, y: 50, rot: 0, lab: 'onder' }];
+        const data = leegProjectData('', ''); data.parts = [d]; await Opslag.bewaar({ id: 'n2', schema: 2, naam: 'Gemeente  Dubbel ', adres: '', gemaakt: new Date().toISOString(), data }); });
+      await st.reload(); await st.waitForTimeout(300);
+      await st.click('.proj[data-id="n2"] [data-a="status"]'); await st.waitForTimeout(150); await st.check('#dlgStatus input[value="vastgesteld"]'); await st.click('#stKnop'); await st.waitForTimeout(300);
+      { const e = await open(ctx, basis, 'n2', pfouten); const p1 = await pil(e); await e.evaluate(() => { markDirty(); return Bewaren.nu(); }); await e.close();
+        const e2 = await open(ctx, basis, 'n2', pfouten); const p2 = await pil(e2); await e2.close(); await st.reload(); await st.waitForTimeout(300);
+        const r2 = await lees(st, 'n2');
+        ok(/^Vastgesteld/.test(p1) && /^Vastgesteld/.test(p2) && r2.data.settings.revisie.status === 'vastgesteld' && r2.data.settings.revisie.bedrijf === 'Gemeente Dubbel', 'dubbele spaties in de projectnaam: openen en bewaren blijft Vastgesteld', { p1, p2, rev: r2.data.settings.revisie, b: r2.data.settings.bedrijf }); }
       // met een bedrijfsnaam: de projectnaam staat niet op de bladen, hernoemen verandert niets aan de status
       await st.evaluate(async () => { const r = await Opslag.lees('v5'); r.naam = 'Plan v5 hernoemd'; await Opslag.terugzetten(r); });
       ok((await lees(st, 'v5')).data.settings.revisie.status === 'vastgesteld', 'met een bedrijfsnaam: andere projectnaam laat het plan Vastgesteld');

@@ -27,7 +27,7 @@ const STATUS = (() => {
     }
     try { const T = S(); if (!T.texts && typeof DEFAULT_TEXTS !== 'undefined') T.texts = JSON.parse(JSON.stringify(DEFAULT_TEXTS)); if (typeof BLAD !== 'undefined'){ BLAD.sjabloon(false); BLAD.sjabloon(true); } } catch(e){}   // eslint-disable-line no-undef
     // (en de afgedrukte bedrijfsnaam vastleggen als die nog niet bij de vaststelling stond; bewaard bij de volgende keer bewaren)
-    const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld'){ r.hash = Revisie.hash(DATA); if (typeof r.bedrijf !== 'string' && String(S().bedrijf || '').trim()) r.bedrijf = String(S().bedrijf).trim(); }
+    const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld'){ r.hash = Revisie.hash(DATA); if (typeof r.bedrijf !== 'string' && Revisie.drukNaam(DATA)) r.bedrijf = Revisie.drukNaam(DATA); }
     bijPiek();
   }
 
