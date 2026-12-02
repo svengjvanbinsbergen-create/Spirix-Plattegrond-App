@@ -18,7 +18,8 @@
 /* bewerken */
 #printView.bw-aan{grid-template-columns:1fr 340px;grid-template-rows:auto 1fr}
 #printView.bw-aan .pv-top{grid-column:1/3}
-#printView.bw-aan .pv-pages{overflow:hidden;justify-content:center;padding:20px}
+#printView.bw-aan .pv-pages{overflow:auto;padding:20px}
+#printView.bw-aan .pv-pages>.pv-wrap{margin:auto}   /* midden in beeld; ingezoomd blijft alles bereikbaar met scrollen */
 .bw-paneel{display:none;background:var(--panel);border-left:1px solid var(--line);overflow:auto}
 #printView.bw-aan .bw-paneel{display:block}
 .bw-sec{padding:14px 16px;border-bottom:1px solid var(--line)}

@@ -1,0 +1,360 @@
+#!/usr/bin/env node
+/* Spirix Plattegrond · test voor navigeren, selecteren en kopiëren (zoals Figma en tldraw).
+   Gebruik:  node tests/navigatie.test.js            (start zelf een python3 -m http.server op een vrije poort)
+             BASIS=http://127.0.0.1:9931 node tests/navigatie.test.js   (tegen een server die al draait)
+             SHOTS=/pad/naar/map node tests/navigatie.test.js           (ook schermafbeeldingen op 1440x900 en 1024x768)
+   Nodig: Playwright met Chromium (require('playwright')). Er gaat niets naar internet; alles draait in deze map. */
+'use strict';
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const path = require('path');
+const net = require('net');
+const fs = require('fs');
+
+const MAP = path.resolve(__dirname, '..');
+let fouten = 0, goed = 0;
+function ok(cond, naam, extra){ if (cond){ goed++; console.log('  ok   ' + naam); } else { fouten++; console.log('  FOUT ' + naam + (extra !== undefined ? '  → ' + JSON.stringify(extra) : '')); } }
+const dicht = (a, b, tol = 1) => Math.abs(a - b) <= tol;
+
+function vrijePoort(){ return new Promise(res => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); }); }
+async function startServer(){
+  if (process.env.BASIS) return { basis: process.env.BASIS.replace(/\/$/, ''), stop(){} };
+  const poort = await vrijePoort();
+  const pr = spawn('python3', ['-m', 'http.server', String(poort), '--bind', '127.0.0.1'], { cwd: MAP, stdio: 'ignore' });
+  const basis = `http://127.0.0.1:${poort}`;
+  for (let i = 0; i < 50; i++){ try { await new Promise((res, rej) => net.connect(poort, '127.0.0.1').on('connect', function(){ this.end(); res(); }).on('error', rej)); break; } catch(e){ await new Promise(r => setTimeout(r, 100)); } }
+  return { basis, stop(){ pr.kill(); } };
+}
+
+// project met twee verdiepingen; op beide ligt dezelfde muur (zo kun je een deur "op dezelfde plek" plakken)
+async function zaaiProject(ctx, basis){
+  const pg = await ctx.newPage();
+  await pg.goto(basis + '/index.html');
+  await pg.evaluate(() => new Promise(res => {
+    const muur = (p, ids) => { p.walls = { nodes: [{ id: ids + 'a', x: 200, y: 200 }, { id: ids + 'b', x: 1400, y: 200 }, { id: ids + 'c', x: 1400, y: 800 }, { id: ids + 'd', x: 200, y: 800 }],
+      segs: [{ id: ids + '1', a: ids + 'a', b: ids + 'b', t: 18 }, { id: ids + '2', a: ids + 'b', b: ids + 'c', t: 18 }, { id: ids + '3', a: ids + 'c', b: ids + 'd', t: 18 }, { id: ids + '4', a: ids + 'd', b: ids + 'a', t: 18 }] }; };
+    const hal = nieuwDeel({ id: 'dhal', name: 'Begane grond', w: 1600, h: 1000, ulAlpha: false });
+    muur(hal, 'h');
+    hal.symbols = [{ id: 's1', t: 'brandblusser', x: 400, y: 400 }, { id: 's2', t: 'slanghaspel', x: 600, y: 400 }, { id: 's3', t: 'ehbo', x: 1200, y: 650 }];
+    hal.routes = [{ id: 'r1', pts: [[300, 500], [700, 500], [700, 700]] }];
+    hal.labels = [{ id: 'l1', text: 'Kantine', x: 1000, y: 300, size: 40, bold: true }];
+    hal.locations = [{ id: 'o1', name: 'Begane grond – locatie 1', x: 900, y: 600, rot: 0, lab: 'onder' }];
+    hal.openings = [{ id: 'd1', seg: 'h1', pos: 0.5, w: 90, t: 'deur' }];
+    const v1 = nieuwDeel({ id: 'dv1', name: 'Eerste verdieping', w: 1600, h: 1000, ulAlpha: false });
+    muur(v1, 'v');
+    const rec = { id: 'navtest', naam: 'Navigatietest', adres: '', gemaakt: '2026-12-01T00:00:00.000Z', gewijzigd: '2026-12-01T00:00:00.000Z',
+      data: { settings: { bedrijf: 'Navigatietest' }, parts: [hal, v1] } };
+    const r = indexedDB.open('spirix-plattegrond', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('projecten', { keyPath: 'id' });
+    r.onsuccess = () => { const t = r.result.transaction('projecten', 'readwrite'); t.objectStore('projecten').put(rec); t.oncomplete = () => { r.result.close(); res(); }; };
+  }));
+  await pg.evaluate(() => { localStorage.setItem('opg-bekijken', '0'); localStorage.setItem('opg-help-gezien', '1'); localStorage.removeItem('spirix-plattegrond-klembord'); });
+  await pg.close();
+}
+async function openTekentafel(ctx, basis, fouten){
+  const pg = await ctx.newPage();
+  pg.on('pageerror', e => { fouten.push(String(e)); console.log('  PAGINAFOUT ' + String(e)); });
+  await pg.goto(basis + '/bewerken.html?p=navtest');
+  await pg.waitForFunction(() => typeof NAV !== 'undefined' && !document.getElementById('laden'));
+  await pg.evaluate(() => { if (!document.getElementById('home').hidden) setMode('ontr'); const d = document.getElementById('dlgHelp'); if (d && d.open) d.close(); });
+  await pg.waitForTimeout(150);
+  return pg;
+}
+const staat = pg => pg.evaluate(() => ({ v: { ...view[P().id] }, z: NAV.zoomNu(), sel: sel.slice(), pct: document.getElementById('zPct').textContent }));
+const naarScherm = (pg, x, y) => pg.evaluate(([x, y]) => { const pt = cv.createSVGPoint(); pt.x = x; pt.y = y; const q = pt.matrixTransform(mapCTM()); return [q.x, q.y]; }, [x, y]);
+const naarKaart = (pg, x, y) => pg.evaluate(([x, y]) => toMapF({ clientX: x, clientY: y }), [x, y]);
+async function wiel(pg, x, y, o){ await pg.evaluate(([x, y, o]) => { cv.dispatchEvent(new WheelEvent('wheel', Object.assign({ clientX: x, clientY: y, bubbles: true, cancelable: true }, o))); }, [x, y, o]); }
+async function wielOp(pg, sel, x, y, o){ await pg.evaluate(([s, x, y, o]) => { document.querySelector(s).dispatchEvent(new WheelEvent('wheel', Object.assign({ clientX: x, clientY: y, bubbles: true, cancelable: true }, o))); }, [sel, x, y, o]); }
+async function midden(pg){ return pg.evaluate(() => { const r = cv.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); }
+
+async function scenario(br, basis, W, H, shots){
+  const ctx = await br.newContext({ viewport: { width: W, height: H }, hasTouch: true });
+  await zaaiProject(ctx, basis);
+  const pagefouten = [];
+  const pg = await openTekentafel(ctx, basis, pagefouten);
+  const shot = async naam => { if (shots) await pg.screenshot({ path: path.join(shots, `${naam}-${W}x${H}.png`) }); };
+  const [mx, my] = await midden(pg);
+  await pg.evaluate(() => fit());
+
+  console.log(`\n== ${W}x${H}: 4. touchpad schuift, knijpen en Ctrl+scrollen zoomen rond de aanwijzer`);
+  let a = await staat(pg);
+  await wiel(pg, mx, my, { deltaX: 30.5, deltaY: 20.25 });
+  let b = await staat(pg);
+  ok(dicht(b.z, a.z, 1e-9) && b.v.x > a.v.x && b.v.y > a.v.y, 'twee vingers schuiven verschuift (zoom blijft)', [a.z, b.z]);
+  await pg.waitForTimeout(350);
+  const punt = [mx - 120, my - 60], kaart0 = await naarKaart(pg, ...punt);
+  a = await staat(pg);
+  await wiel(pg, punt[0], punt[1], { deltaY: -12, ctrlKey: true });
+  b = await staat(pg); let kaart1 = await naarKaart(pg, ...punt);
+  ok(b.z > a.z && dicht(kaart0[0], kaart1[0], 0.5) && dicht(kaart0[1], kaart1[1], 0.5), 'knijpen zoomt in rond de aanwijzer', { z: [a.z, b.z], kaart0, kaart1 });
+  ok(dicht(b.z / a.z, Math.exp(0.12), 1e-6), 'knijpen is vloeiend (klein stapje)', b.z / a.z);
+  await wiel(pg, punt[0], punt[1], { deltaY: 100, ctrlKey: true });
+  const c = await staat(pg); kaart1 = await naarKaart(pg, ...punt);
+  ok(c.z < b.z && dicht(kaart0[0], kaart1[0], 0.5), 'Ctrl+muiswiel zoomt uit rond de aanwijzer', [b.z, c.z]);
+  await pg.waitForTimeout(350);
+  await wiel(pg, punt[0], punt[1], { deltaY: -100 });
+  const d = await staat(pg); kaart1 = await naarKaart(pg, ...punt);
+  ok(d.z > c.z && dicht(kaart0[0], kaart1[0], 0.5), 'gewoon muiswiel zoomt (zoals voorheen) rond de aanwijzer', [c.z, d.z]);
+  await pg.waitForTimeout(350);
+  a = await staat(pg);
+  await wiel(pg, mx, my, { deltaY: 100, shiftKey: true });
+  b = await staat(pg);
+  ok(dicht(b.z, a.z, 1e-9) && b.v.x > a.v.x && dicht(b.v.y, a.v.y, 1e-6), 'Shift+muiswiel schuift opzij', [a.v, b.v]);
+  // echte muis van Playwright (Ctrl ingedrukt) gaat via dezelfde weg
+  await pg.waitForTimeout(350);
+  a = await staat(pg); await pg.mouse.move(mx, my); await pg.keyboard.down('Control'); await pg.mouse.wheel(0, -100); await pg.keyboard.up('Control'); await pg.waitForTimeout(100);
+  b = await staat(pg);
+  ok(b.z > a.z, 'Ctrl+scrollen met de echte muis zoomt in', [a.z, b.z]);
+
+  console.log(`== ${W}x${H}: 5. zoomtoetsen en het zoompercentage`);
+  await pg.evaluate(() => fit()); const fitZ = (await staat(pg)).z;
+  ok((await staat(pg)).pct === Math.round(fitZ * 100) + '%', 'het percentage toont de zoom', [(await staat(pg)).pct, fitZ]);
+  await pg.mouse.move(mx, my);
+  await pg.keyboard.press('Control+Equal'); a = await staat(pg);
+  ok(dicht(a.z, fitZ * 1.3, 1e-6), 'Ctrl + zoomt in', [fitZ, a.z]);
+  await pg.keyboard.press('Control+Minus'); await pg.keyboard.press('Control+Minus'); b = await staat(pg);
+  ok(dicht(b.z, fitZ / 1.3, 1e-6), 'Ctrl − zoomt uit', [fitZ, b.z]);
+  await pg.keyboard.press('Control+0'); b = await staat(pg);
+  ok(dicht(b.z, fitZ, 1e-9), 'Ctrl 0 = passend', [fitZ, b.z]);
+  // iets ver buiten de tekening: Shift+1 brengt alles in beeld
+  await pg.evaluate(() => { P().symbols.push({ id: 'sver', t: 'ehbo', x: 3000, y: 1500 }); render(); });
+  await pg.keyboard.press('Shift+Digit1'); await pg.waitForTimeout(50);
+  const zicht = await pg.evaluate(() => { const r = cv.getBoundingClientRect(), e = cv.querySelector('[data-id="sver"]').getBoundingClientRect(), z = cv.querySelector('[data-id="s1"]').getBoundingClientRect();
+    return e.left >= r.left && e.right <= r.right && e.top >= r.top && e.bottom <= r.bottom && z.left >= r.left; });
+  ok(zicht, 'Shift+1 brengt alles in beeld (ook buiten de tekening)');
+  await pg.evaluate(() => { P().symbols = P().symbols.filter(s => s.id !== 'sver'); sel = ['s3']; render(); });
+  await pg.keyboard.press('Shift+Digit2'); await pg.waitForTimeout(50);
+  const naarSel = await pg.evaluate(() => { const r = cv.getBoundingClientRect(), e = cv.querySelector('[data-id="s3"]').getBoundingClientRect();
+    return { dx: (e.left + e.right) / 2 - (r.left + r.width / 2), dy: (e.top + e.bottom) / 2 - (r.top + r.height / 2), z: NAV.zoomNu() }; });
+  ok(Math.abs(naarSel.dx) < 3 && Math.abs(naarSel.dy) < 30 && naarSel.z > fitZ * 2, 'Shift+2 zoomt naar de selectie', naarSel);
+  // menu van het percentage
+  await pg.click('#zPct'); await pg.waitForSelector('.navmenu');
+  ok(await pg.locator('.navmenu button').count() >= 8, 'het percentage opent een menu');
+  await shot('zoommenu');
+  await pg.click('.navmenu button[data-m="100"]');
+  b = await staat(pg);
+  ok(dicht(b.z, 1, 1e-9) && b.pct === '100%' && !(await pg.locator('.navmenu').count()), '100% uit het menu', b);
+  await pg.click('#zPct'); await pg.keyboard.press('Escape');
+  ok(!(await pg.locator('.navmenu').count()) && (await staat(pg)).sel.length === 1, 'Esc sluit het menu en laat de selectie staan');
+  // niet in een tekstveld
+  await pg.evaluate(() => fit()); a = await staat(pg);
+  await pg.focus('#q'); await pg.keyboard.press('Control+Equal'); await pg.keyboard.press('Shift+Digit1');
+  b = await staat(pg);
+  ok(dicht(a.z, b.z, 1e-9) && (await pg.inputValue('#q')) === '!', 'zoomtoetsen werken niet in een tekstveld (daar typ je gewoon)', [a.z, b.z]);
+  await pg.fill('#q', ''); await pg.evaluate(() => document.activeElement.blur());
+
+  console.log(`== ${W}x${H}: 7. selecteren zoals in elke tekenapp`);
+  await pg.evaluate(() => { fit(); sel = []; render(); });
+  const s1 = await naarScherm(pg, 350, 350), s2 = await naarScherm(pg, 650, 520);
+  await pg.mouse.move(s1[0], s1[1]); await pg.mouse.down(); await pg.mouse.move((s1[0] + s2[0]) / 2, (s1[1] + s2[1]) / 2, { steps: 3 }); await pg.mouse.move(s2[0], s2[1], { steps: 3 });
+  ok(await pg.evaluate(() => drag && drag.k === 'box' && !!cv.querySelector('#WO rect')), 'slepen op een lege plek tekent een selectiekader');
+  await shot('selectiekader');
+  a = await staat(pg); await pg.mouse.up(); b = await staat(pg);
+  ok(JSON.stringify(b.sel.slice().sort()) === JSON.stringify(['r1', 's1', 's2']) && dicht(a.v.x, b.v.x, 1e-9), 'het kader selecteert wat het raakt (symbolen en de route die erdoor loopt), de kaart schuift niet', b.sel);
+  const t1 = await naarScherm(pg, 850, 250), t2 = await naarScherm(pg, 1250, 700);
+  await pg.keyboard.down('Shift'); await pg.mouse.move(t1[0], t1[1]); await pg.mouse.down(); await pg.mouse.move(t2[0], t2[1], { steps: 4 }); await pg.mouse.up(); await pg.keyboard.up('Shift');
+  b = await staat(pg);
+  ok(['r1', 's1', 's2', 's3', 'l1', 'o1'].every(id => b.sel.includes(id)), 'Shift+slepen voegt toe', b.sel);
+  const p2 = await naarScherm(pg, 600, 400);
+  await pg.keyboard.down('Shift'); await pg.mouse.click(p2[0], p2[1]); await pg.keyboard.up('Shift');
+  b = await staat(pg);
+  ok(!b.sel.includes('s2') && b.sel.includes('s1'), 'Shift+klik haalt eruit', b.sel);
+  const leeg = await naarScherm(pg, 1500, 950);
+  await pg.mouse.click(leeg[0], leeg[1]); b = await staat(pg);
+  ok(b.sel.length === 0, 'klik op een lege plek heft de selectie op', b.sel);
+  // spatie + slepen verschuift, met een handje
+  await pg.evaluate(() => { sel = ['s1']; render(); });
+  await pg.mouse.move(mx, my); await pg.keyboard.down('Space');
+  const hand = await pg.evaluate(() => [cv.classList.contains('ruimte'), getComputedStyle(cv).cursor]);
+  ok(hand[0] && hand[1] === 'grab', 'spatie ingedrukt: aanwijzer wordt een handje', hand);
+  a = await staat(pg); await pg.mouse.down(); await pg.mouse.move(mx + 80, my + 40, { steps: 4 });
+  const greep = await pg.evaluate(() => getComputedStyle(cv).cursor);
+  await pg.mouse.up(); await pg.keyboard.up('Space'); b = await staat(pg);
+  ok(b.v.x < a.v.x && b.v.y < a.v.y && JSON.stringify(b.sel) === '["s1"]' && greep === 'grabbing', 'spatie+slepen verschuift de kaart (selectie blijft)', { a: a.v, b: b.v, greep });
+  ok(!(await pg.evaluate(() => cv.classList.contains('ruimte'))), 'spatie los: handje weg');
+  // middelste muisknop
+  a = await staat(pg); await pg.mouse.move(mx, my); await pg.mouse.down({ button: 'middle' }); await pg.mouse.move(mx - 60, my - 30, { steps: 3 }); await pg.mouse.up({ button: 'middle' }); b = await staat(pg);
+  ok(b.v.x > a.v.x && b.v.y > a.v.y && JSON.stringify(b.sel) === '["s1"]', 'middelste muisknop verschuift', [a.v, b.v]);
+  // tablet: met een vinger slepen verschuift nog steeds (geen selectiekader)
+  { const cdp = await ctx.newCDPSession(pg); a = await staat(pg);
+    const t = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    await t('touchStart', mx, my); for (let i = 1; i <= 4; i++) await t('touchMove', mx + 20 * i, my + 10 * i); await t('touchEnd');
+    b = await staat(pg);
+    ok(b.v.x < a.v.x && b.v.y < a.v.y && b.sel.length === 0, 'met een vinger slepen (tablet) verschuift de kaart', [a.v, b.v, b.sel]); }
+  // muren op slot: klik op een muur meldt dat nog steeds
+  const mw = await naarScherm(pg, 800, 800);
+  await pg.mouse.click(mw[0], mw[1]);
+  ok(/op slot/.test(await pg.textContent('#hint')), 'klik op een muur op slot geeft nog de melding');
+  // Bekijken: slepen verschuift nog steeds
+  await pg.evaluate(() => setViewMode(true)); await pg.waitForTimeout(50); a = await staat(pg);
+  await pg.mouse.move(mx, my); await pg.mouse.down(); await pg.mouse.move(mx + 50, my, { steps: 3 }); await pg.mouse.up(); b = await staat(pg);
+  ok(b.v.x < a.v.x, 'in Bekijken verschuift slepen de kaart');
+  await pg.keyboard.press('Control+Equal'); ok((await staat(pg)).z > b.z, 'zoomtoetsen werken ook in Bekijken');
+  await pg.evaluate(() => setViewMode(false)); await pg.waitForTimeout(50);
+
+  console.log(`== ${W}x${H}: 6. kopiëren en plakken`);
+  await pg.evaluate(() => { fit(); sel = ['s1', 'r1']; render(); });
+  const und0 = await pg.evaluate(() => undoStack.length);
+  await pg.keyboard.press('Control+c');
+  ok(/gekopieerd/.test(await pg.textContent('#hint')), 'Ctrl+C kopieert (met uitleg)');
+  await pg.keyboard.press('Control+v');
+  let plak = await pg.evaluate(() => ({ n: P().symbols.length, r: P().routes.length, sel: sel.slice(), s: sel.map(id => findEl(id)[1]), undo: undoStack.length, tool }));
+  const ps = plak.s.find(e => e.t === 'brandblusser'), pr = plak.s.find(e => e.pts);
+  ok(plak.n === 4 && plak.r === 2 && plak.sel.length === 2 && !plak.sel.includes('s1') && ps.x === 440 && ps.y === 440 && pr.pts[0][0] === 340, 'Ctrl+V plakt een kopie, iets verschoven, en selecteert die', plak);
+  ok(plak.undo === und0 + 1, 'plakken is één stap in Ongedaan maken', [und0, plak.undo]);
+  await pg.keyboard.press('Control+v');
+  plak = await pg.evaluate(() => sel.map(id => findEl(id)[1]).find(e => e.t === 'brandblusser'));
+  ok(plak.x === 480, 'nog een keer Ctrl+V: weer een stukje verder', plak);
+  await pg.keyboard.press('Control+z'); await pg.keyboard.press('Control+z');
+  ok(await pg.evaluate(() => P().symbols.length === 3 && P().routes.length === 1), 'Ctrl+Z haalt het plakken weg');
+  // knippen en terugplakken op dezelfde plek
+  await pg.evaluate(() => { sel = ['s2']; render(); });
+  await pg.keyboard.press('Control+x');
+  ok(await pg.evaluate(() => !P().symbols.some(s => s.id === 's2')) && /geknipt/.test(await pg.textContent('#hint')), 'Ctrl+X knipt');
+  await pg.keyboard.press('Control+v');
+  ok(await pg.evaluate(() => P().symbols.some(s => s.t === 'slanghaspel' && s.x === 600 && s.y === 400)), 'na knippen plakt Ctrl+V op de oude plek');
+  // op dezelfde plek op een andere verdieping, met deur (op de muur die daar ligt) en ophanglocatie
+  await pg.evaluate(() => { wallEdit = true; sel = ['s1', 'd1', 'o1', 'l1']; render(); });
+  await pg.keyboard.press('Control+c');
+  await pg.click('.tab[data-i="1"]'); await pg.waitForTimeout(50);
+  await pg.keyboard.press('Control+Shift+v');
+  plak = await pg.evaluate(() => ({ deel: P().name, s: P().symbols.map(s => [s.t, s.x, s.y]), d: P().openings.map(o => [o.seg, o.pos, o.w]), o: P().locations.map(o => [o.name, o.x, o.y]), l: P().labels.map(l => [l.text, l.x, l.y]), sel: sel.length }));
+  ok(plak.deel === 'Eerste verdieping' && JSON.stringify(plak.s) === '[["brandblusser",400,400]]' && JSON.stringify(plak.l) === '[["Kantine",1000,300]]', 'Ctrl+Shift+V plakt op dezelfde plek op een andere verdieping', plak);
+  ok(plak.d.length === 1 && plak.d[0][0] === 'v1' && dicht(plak.d[0][1], 0.5, 1e-6), 'een losse deur komt op de muur die daar ligt', plak.d);
+  ok(plak.o.length === 1 && plak.o[0][0] === 'Eerste verdieping – locatie 1', 'een ophanglocatie krijgt de naam van deze verdieping', plak.o);
+  ok(plak.sel === 4, 'wat geplakt is, is geselecteerd');
+  await pg.keyboard.press('Control+z');
+  ok(await pg.evaluate(() => !P().symbols.length && !P().openings.length && !P().locations.length), 'Ctrl+Z op de andere verdieping haalt alles in één keer weg');
+  // muren meekopiëren: deur blijft op de gekopieerde muur
+  await pg.click('.tab[data-i="0"]'); await pg.waitForTimeout(50);
+  await pg.evaluate(() => { sel = ['h1', 'd1']; render(); });
+  await pg.keyboard.press('Control+c'); await pg.keyboard.press('Control+v');
+  plak = await pg.evaluate(() => { const ns = sel.map(id => findEl(id)); const seg = ns.find(x => x[0] === 'segs'), op = ns.find(x => x[0] === 'openings'); return { seg: seg && seg[1].id, op: op && op[1].seg, segs: P().walls.segs.length }; });
+  ok(plak.seg && plak.op === plak.seg && plak.segs === 5, 'muur met deur: de kopie van de deur zit op de kopie van de muur', plak);
+  await pg.keyboard.press('Control+z');
+  // rechtermuisknop
+  await pg.evaluate(() => { sel = []; render(); });
+  const rk = await naarScherm(pg, 1200, 650);
+  await pg.mouse.click(rk[0], rk[1], { button: 'right' });
+  ok(await pg.locator('.navmenu').count() === 1 && await pg.evaluate(() => JSON.stringify(sel) === '["s3"]'), 'rechtermuisknop op een symbool: menu, en het symbool is geselecteerd');
+  await shot('rechtermuisknop');
+  await pg.click('.navmenu button[data-m="kopie"]');
+  const hier = await naarScherm(pg, 500, 650);
+  await pg.mouse.click(hier[0], hier[1], { button: 'right' });
+  await pg.click('.navmenu button[data-m="hier"]');
+  plak = await pg.evaluate(() => sel.map(id => findEl(id)[1]));
+  ok(plak.length === 1 && plak[0].t === 'ehbo' && dicht(plak[0].x, 500, 4) && dicht(plak[0].y, 650, 4), '"Hier plakken" zet het waar je klikte', plak);
+  await pg.keyboard.press('Control+z');
+  // Ctrl+D werkt nog, Ctrl+V niet in een tekstveld
+  await pg.evaluate(() => { sel = ['s3']; render(); });
+  await pg.keyboard.press('Control+d');
+  ok(await pg.evaluate(() => P().symbols.length === 4), 'Ctrl+D dupliceert nog steeds');
+  await pg.keyboard.press('Control+z');
+  await pg.evaluate(() => { sel = ['l1']; render(); });
+  await pg.waitForSelector('#pText');
+  await pg.focus('#pText'); await pg.keyboard.press('Control+a'); await pg.keyboard.press('Control+c'); await pg.keyboard.press('Control+v');
+  ok(await pg.evaluate(() => P().labels.length === 1 && P().symbols.length === 3), 'in een tekstveld doen Ctrl+C en Ctrl+V niets met de tekening');
+  await pg.evaluate(() => document.activeElement.blur());
+  // brandweerversie: niet tussen de versies plakken
+  await pg.evaluate(() => { sel = ['s1']; render(); });
+  await pg.keyboard.press('Control+c');
+  await pg.evaluate(() => setMode('cal')); await pg.waitForTimeout(50);
+  const calVoor = await pg.evaluate(() => P().symbols.length);
+  await pg.keyboard.press('Control+v');
+  ok(await pg.evaluate(n => P().symbols.length === n, calVoor) && /brandweer|ontruimingsplattegrond/.test(await pg.textContent('#hint')), 'niet plakken van de ontruimingsplattegrond in de brandweerversie (met uitleg)');
+  await pg.evaluate(() => setMode('ontr')); await pg.waitForTimeout(50);
+
+  console.log(`== ${W}x${H}: 3. zoomen op het afdrukblad`);
+  await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap');
+  const pv = () => pg.evaluate(() => ({ sc: BLAD.zoom.schaal, vast: BLAD.zoom.vast, pct: document.getElementById('pvZoom').textContent, sl: document.getElementById('pvPages').scrollLeft, st: document.getElementById('pvPages').scrollTop }));
+  let q0 = await pv();
+  ok(q0.vast === null && q0.pct === Math.round(q0.sc * 100) + '%', 'afdrukscherm: passend, met percentage', q0);
+  const bx = await pg.evaluate(() => { const r = document.querySelector('#pvPages .pv-wrap').getBoundingClientRect(); return [r.left + r.width * 0.3, r.top + Math.min(r.height * 0.3, 300)]; });
+  const fr = () => pg.evaluate(([x, y]) => { const r = document.querySelector('#pvPages .pv-wrap').getBoundingClientRect(); return [(x - r.left) / r.width, (y - r.top) / r.height]; }, bx);
+  let f0 = await fr();
+  await wielOp(pg, '#pvPages', bx[0], bx[1], { deltaY: -20, ctrlKey: true });
+  let q1 = await pv(), f1 = await fr();
+  // zolang het blad smaller is dan het scherm blijft het horizontaal in het midden; verticaal blijft het punt staan
+  ok(q1.sc > q0.sc && dicht(f0[1], f1[1], 0.002), 'knijpen op het blad zoomt rond de aanwijzer', { q0, q1, f0, f1 });
+  await pg.evaluate(() => BLAD.zoom.zet(2)); f0 = await fr();
+  await wielOp(pg, '#pvPages', bx[0], bx[1], { deltaY: -15, ctrlKey: true }); q1 = await pv(); f1 = await fr();
+  ok(q1.sc > 2 && dicht(f0[0], f1[0], 0.002) && dicht(f0[1], f1[1], 0.002), 'ingezoomd blijft het punt onder de aanwijzer precies staan', { q1, f0, f1 });
+  await shot('afdrukblad-ingezoomd');
+  await pg.keyboard.press('Control+Equal'); q1 = await pv();
+  await pg.keyboard.press('Control+0'); let q2 = await pv();
+  ok(q2.vast === null && dicht(q2.sc, q0.sc, 1e-9), 'Ctrl 0 op het blad = passend', q2);
+  await pg.click('#pvZoom'); await pg.click('.navmenu button[data-m="100"]'); q2 = await pv();
+  ok(q2.sc === 1 && q2.pct === '100%', '100% (ware grootte) uit het menu op het blad', q2);
+  await pg.evaluate(() => { const b = document.getElementById('pvPages'); b.scrollLeft = 0; b.scrollTop = 0; }); q2 = await pv();
+  const sl0 = q2; await pg.mouse.move(W / 2, H / 2); await pg.keyboard.down('Space'); await pg.mouse.down(); await pg.mouse.move(W / 2 - 100, H / 2 - 120, { steps: 4 }); await pg.mouse.up(); await pg.keyboard.up('Space'); q2 = await pv();
+  ok(q2.sl >= sl0.sl && dicht(q2.st - sl0.st, 120, 2), 'spatie+slepen verschuift het blad', [sl0, q2]);
+  ok(await pg.evaluate(() => !document.getElementById('printView').hidden), 'spatie in het afdrukscherm doet verder niets');
+  await pg.keyboard.press('Shift+Digit1'); q2 = await pv(); ok(q2.vast === null, 'Shift+1 op het blad = passend');
+  // indeling aanpassen: blok kiezen, Shift+2, slepen klopt in mm, Ctrl+Z blijft werken
+  await pg.click('#bwKnop'); await pg.waitForSelector('.pv-wrap.bw');
+  const fitB = (await pv()).sc;
+  const blokId = await pg.evaluate(() => { const T = BLAD.sjabloon(false), b = T.blokken.find(x => x.type === 'legenda'); return b.id; });
+  const noordId = await pg.evaluate(() => BLAD.sjabloon(false).blokken.find(x => x.type === 'noord').id);
+  await pg.click(`#pvPages .bb[data-b="${noordId}"]`, { position: { x: 5, y: 5 } });
+  await pg.keyboard.press('Shift+Digit2'); q2 = await pv();
+  const nb = await pg.evaluate(id => { const r = document.getElementById('pvPages').getBoundingClientRect(), e = document.querySelector(`#pvPages .bb[data-b="${id}"]`).getBoundingClientRect();
+    return [e.left + e.width / 2 - (r.left + r.width / 2), e.top + e.height / 2 - (r.top + r.height / 2)]; }, noordId);
+  ok(q2.sc > fitB * 2 && Math.abs(nb[0]) < 20 && Math.abs(nb[1]) < 20, 'Shift+2 zoomt naar het gekozen blok (in het midden)', [fitB, q2.sc, nb]);
+  await pg.keyboard.press('Control+0'); await pg.waitForTimeout(30);
+  await wielOp(pg, '#pvPages', W / 2 - 150, H / 2, { deltaY: -100 }); q2 = await pv();
+  ok(q2.sc > fitB, 'in de indeling zoomt het muiswiel, zoals op de tekentafel', [fitB, q2.sc]);
+  await pg.click('#pvZoom'); await pg.click('.navmenu button[data-m="200"]');
+  await pg.click(`#pvPages .bb[data-b="${blokId}"]`, { position: { x: 5, y: 5 } });
+  const voor = await pg.evaluate(id => { const b = BLAD.sjabloon(false).blokken.find(x => x.id === id); return { x: b.x, y: b.y, u: undoStack.length }; }, blokId);
+  const el = await pg.locator(`#pvPages .bb[data-b="${blokId}"]`).boundingBox();
+  const sx = Math.min(el.x + 20, W - 400), sy = Math.min(el.y + 10, H - 60);
+  await pg.mouse.move(sx, sy); await pg.mouse.down(); await pg.mouse.move(sx + 76, sy + 38, { steps: 5 }); await pg.mouse.up();
+  const na = await pg.evaluate(id => { const b = BLAD.sjabloon(false).blokken.find(x => x.id === id); return { x: b.x, y: b.y, u: undoStack.length }; }, blokId);
+  const mm = 76 / (96 / 25.4 * 2);
+  ok(dicht(na.x - voor.x, mm, 1.01) && dicht(na.y - voor.y, mm / 2, 1.01) && na.u === voor.u + 1, 'ingezoomd een blok slepen verschuift het juiste aantal mm (één stap)', { voor, na, mm });
+  ok((await pv()).sc === 2, 'na het slepen blijft de zoom staan');
+  await pg.mouse.move(W / 2, H / 2); const sp0 = await pv(); await pg.keyboard.down('Space'); await pg.mouse.down(); await pg.mouse.move(W / 2 + 50, H / 2 + 50, { steps: 3 }); await pg.mouse.up(); await pg.keyboard.up('Space');
+  const na2 = await pg.evaluate(id => { const b = BLAD.sjabloon(false).blokken.find(x => x.id === id); return { x: b.x, y: b.y }; }, blokId);
+  ok(na2.x === na.x && na2.y === na.y && ((await pv()).sl !== sp0.sl || (await pv()).st !== sp0.st), 'spatie+slepen in de indeling verschuift het blad, niet het blok');
+  await pg.keyboard.press('Control+z');
+  const terug = await pg.evaluate(id => { const b = BLAD.sjabloon(false).blokken.find(x => x.id === id); return { x: b.x, y: b.y }; }, blokId);
+  ok(terug.x === voor.x && terug.y === voor.y, 'Ctrl+Z in de indeling zet het blok terug (gemerkte stap)', terug);
+  await shot('indeling-ingezoomd');
+  await pg.click('#pvZoom'); ok(await pg.locator('.navmenu').count() === 1, 'zoommenu op het blad'); await shot('afdrukblad-zoommenu');
+  await pg.keyboard.press('Escape');
+  ok(!(await pg.locator('.navmenu').count()) && await pg.evaluate(() => !document.getElementById('printView').hidden), 'Esc sluit alleen het menu, niet het afdrukscherm');
+  await pg.click('#bwKnop'); await pg.click('#pvBack');
+  await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap');
+  ok((await pv()).vast === null, 'opnieuw openen van het afdrukscherm begint passend');
+  await pg.click('#pvBack');
+  await shot('tekentafel');
+
+  console.log(`== ${W}x${H}: twee tabbladen`);
+  await pg.evaluate(() => { sel = ['s3']; render(); });
+  await pg.keyboard.press('Control+c'); await pg.waitForTimeout(1300);
+  const pg2 = await openTekentafel(ctx, basis, pagefouten);
+  await pg2.evaluate(() => { cur = 1; renderTabs(); fit(); render(); });
+  await pg2.keyboard.press('Control+Shift+v'); await pg2.waitForTimeout(1500);
+  ok(await pg2.evaluate(() => P().symbols.some(s => s.t === 'ehbo' && s.x === 1200)), 'in een tweede tabblad plakken wat in het eerste is gekopieerd');
+  ok(await pg2.evaluate(() => !document.querySelector('dialog[open]') && !Bewaren.fout), 'tweede tabblad bewaart zonder vraag');
+  await pg.waitForTimeout(800);
+  ok(await pg.evaluate(() => !document.querySelector('dialog[open]')), 'eerste tabblad (zonder eigen wijzigingen) vraagt niets');
+  const opgeslagen = await pg2.evaluate(() => Opslag.lees('navtest').then(r => r.data.parts[1].symbols.length));
+  ok(opgeslagen >= 1, 'geplakt symbool is bewaard', opgeslagen);
+
+  ok(pagefouten.length === 0, 'geen fouten in de pagina', pagefouten);
+  await ctx.close();
+}
+
+(async () => {
+  const srv = await startServer();
+  const shots = process.env.SHOTS || '';
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const br = await chromium.launch();
+  try {
+    await scenario(br, srv.basis, 1440, 900, shots);
+    await scenario(br, srv.basis, 1024, 768, shots);
+  } finally { await br.close(); srv.stop(); }
+  console.log(`\n${goed} goed, ${fouten} fout`);
+  process.exit(fouten ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

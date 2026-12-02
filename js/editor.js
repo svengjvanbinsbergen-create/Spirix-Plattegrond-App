@@ -579,7 +579,7 @@ function renderCompass(){ const el=$('#compass'); if (!el) return; const p=P(), 
   $('#cMenu').onclick=ev=>{ ev.stopPropagation(); $('#cPop').hidden=!$('#cPop').hidden; };
   el.querySelectorAll('[data-vf]').forEach(b=>b.onclick=()=>{ $('#cPop').hidden=true; setViewRot(+b.dataset.vf); }); }
 document.addEventListener('pointerdown', ev=>{ const pp=$('#cPop'); if (pp && !pp.hidden && !ev.target.closest('#compass')) pp.hidden=true; });
-function applyView(){ const v=view[P().id]; cv.setAttribute('viewBox',`${v.x} ${v.y} ${v.w} ${v.h}`); wallOnView(); }
+function applyView(){ const v=view[P().id]; cv.setAttribute('viewBox',`${v.x} ${v.y} ${v.w} ${v.h}`); wallOnView(); if (typeof NAV!=='undefined') NAV.toonZoom(); }
 function mapCTM(){ const g=cv.querySelector('#R'); return (g||cv).getScreenCTM(); }
 function toMap(ev){ const pt=cv.createSVGPoint(); pt.x=ev.clientX; pt.y=ev.clientY; const q=pt.matrixTransform(mapCTM().inverse()); return [Math.round(q.x), Math.round(q.y)]; }
 function toView(ev){ const pt=cv.createSVGPoint(); pt.x=ev.clientX; pt.y=ev.clientY; const q=pt.matrixTransform(cv.getScreenCTM().inverse()); return [q.x, q.y]; }
@@ -669,9 +669,11 @@ cv.addEventListener('pointerdown', ev => {
     drag={k:'move', start:m, last:m, moved:false};
     render(); return;
   }
-  if (ev.shiftKey && tool==='select'){ const q=toMapF(ev); drag={k:'box', x0:q[0], y0:q[1], x1:q[0], y1:q[1], base:sel.slice()}; return; }   // Shift+slepen op een lege plek = selectiekader
-  sel=[]; render();
   let onWall=false; if (!wallEdit && bkOn() && tool==='select' && P().walls){ const q=toMapF(ev), w=P().walls, s0=nearestSeg(w,q[0],q[1],40*kpx()), N=nmap(w); onWall=!!(s0 && distSeg(q, N.get(s0.a), N.get(s0.b)) <= tEff(s0.t)/2+3*kpx()); }
+  // slepen op een lege plek = selectiekader, zoals in Figma en tldraw; met Shift komt het bij de selectie (met een vinger op een tablet: nog steeds schuiven)
+  if (tool==='select' && ev.pointerType!=='touch'){ const q=toMapF(ev); if (!ev.shiftKey && sel.length){ sel=[]; render(); }
+    drag={k:'box', x0:q[0], y0:q[1], x1:q[0], y1:q[1], base:ev.shiftKey ? sel.slice() : [], onWall, sx:ev.clientX, sy:ev.clientY}; return; }
+  sel=[]; render();
   drag={k:'pan', sx:ev.clientX, sy:ev.clientY, v:{...view[P().id]}, onWall}; cv.classList.add('pan');
 });
 cv.addEventListener('pointermove', ev => {
@@ -711,7 +713,8 @@ cv.addEventListener('pointerup', ev => {
   cv.classList.remove('pan');
   if (drag && WALL_DRAGS.includes(drag.k)){ const d=drag; drag=null; wallDragUp(ev, d); return; }
   if (drag && OBJ_DRAGS.includes(drag.k)){ const d=drag; drag=null; objDragUp(ev, d); return; }
-  if (drag && drag.k==='box'){ const d=drag; drag=null; boxSelect(d); return; }
+  if (drag && drag.k==='box'){ const d=drag; drag=null; boxSelect(d);
+    if (d.onWall && Math.hypot(ev.clientX-d.sx, ev.clientY-d.sy)<4) flashWarn('De muren staan op slot. Zet links "Muren en deuren bewerken" aan om ze te verschuiven.'); return; }
   if (drag && drag.k==='rect' && rectDraft){
     const x=Math.min(rectDraft.x0,rectDraft.x1), y=Math.min(rectDraft.y0,rectDraft.y1), w=Math.abs(rectDraft.x1-rectDraft.x0), h=Math.abs(rectDraft.y1-rectDraft.y0);
     if (rectDraft.t==='gum'){ if (w>3 && h>3) gumRect(x,y,w,h); else flashWarn('Sleep een rechthoek over het stukje dat weg moet.'); }
@@ -736,13 +739,7 @@ cv.addEventListener('dblclick', ev => {
   const hEl = ev.target.closest('[data-h="v"]');
   if (hEl){ const [k,e]=findEl(sel[0]); if (e && e.pts.length>2){ pushUndo(); e.pts.splice(+hEl.dataset.i,1); render(); } }
 });
-cv.addEventListener('wheel', ev => {
-  ev.preventDefault();
-  const v=view[P().id], m=toView(ev), f = ev.deltaY>0 ? 1.15 : 1/1.15;
-  const nw = Math.min(Math.max(v.w*f, 300), P().w*6); const k = nw/v.w;
-  v.x = m[0]-(m[0]-v.x)*k; v.y = m[1]-(m[1]-v.y)*k; v.w = nw; v.h = v.h*k; applyView();
-}, {passive:false});
-function zoomBy(f){ const v=view[P().id]; const cx=v.x+v.w/2, cy=v.y+v.h/2; v.w*=f; v.h*=f; v.x=cx-v.w/2; v.y=cy-v.h/2; applyView(); }
+// wiel, knijpen, zoomen en het zoompercentage: js/navigatie.js (zoomBy staat daar ook)
 function snap(a,b){ const dx=b[0]-a[0], dy=b[1]-a[1]; const L=Math.hypot(dx,dy); const ang=Math.round(Math.atan2(dy,dx)/(Math.PI/4))*(Math.PI/4); return [Math.round(a[0]+Math.cos(ang)*L), Math.round(a[1]+Math.sin(ang)*L)]; }
 function finishRoute(){
   if (draft && draft.pts.length>=2){
@@ -896,7 +893,7 @@ function updateHint(){
   else if (sel.length===1 && findEl(sel[0])[0]==='openings') h = `<span><b>${esc(OPEN_T[findEl(sel[0])[1].t].n)}</b> geselecteerd · slepen = langs de muur of naar een andere muur schuiven</span><span>Bolletjes = breedte · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliceren · <kbd>Delete</kbd> verwijderen</span>`;
   else if (sel.length===1 && findEl(sel[0])[0]==='segs') h = `<span><b>Muur</b> geselecteerd · slepen om te verplaatsen, aangesloten muren rekken mee</span><span><kbd>Delete</kbd> verwijderen · dubbelklik = splitsen · <kbd>Alt</kbd>+klik = wat eronder ligt</span>`;
   else if (sel.length===1 && findEl(sel[0])[0]==='nodes') h = `<span><b>Hoekpunt</b> geselecteerd · slepen om de hoek te verplaatsen</span><span>Loslaten op een ander hoekpunt of muur = vastmaken · <kbd>Delete</kbd> ${nodeActions(P().walls, sel[0])[0][1].toLowerCase()}</span>`;
-  else h = sel.length ? `<span><b>${sel.length}</b> geselecteerd · slepen om te verplaatsen</span><span><kbd>Delete</kbd> verwijderen · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliceren · <kbd>Shift</kbd>+klik = meer selecteren · <kbd>Alt</kbd>+klik = wat eronder ligt</span>` : `<span>Klik = selecteren, slepen = verplaatsen. Lege plek slepen = kaart schuiven, scrollen = zoomen.</span><span><kbd>Shift</kbd>+slepen = meerdere · <kbd>Alt</kbd>+klik = wat eronder ligt</span>`;
+  else h = sel.length ? `<span><b>${sel.length}</b> geselecteerd · slepen om te verplaatsen</span><span><kbd>Delete</kbd> verwijderen · <kbd>Ctrl</kbd>+<kbd>C</kbd> kopiëren · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliceren · <kbd>Shift</kbd>+klik = meer selecteren · <kbd>Alt</kbd>+klik = wat eronder ligt</span>` : `<span>Klik = selecteren, slepen = verplaatsen. Lege plek slepen = selectiekader.</span><span><kbd>Spatie</kbd>+slepen = schuiven · <kbd>Shift</kbd>+slepen = erbij · <kbd>Alt</kbd>+klik = wat eronder ligt</span>`;
   $('#hint').innerHTML = h + `<span class="r">${esc(P().name)}</span>`; syncChips();
 }
 
@@ -2831,10 +2828,12 @@ function boxSelect(d){
   if ((x1-x0)/kpx()<4 && (y1-y0)/kpx()<4){ renderWallOverlay(); return; }
   const inn=(x,y)=>x>=x0 && x<=x1 && y>=y0 && y<=y1, p=P(), ids=[];
   for (const k of ['symbols','labels','locations']) for (const e of p[k]) if (inn(e.x,e.y)) ids.push(e.id);
-  for (const r of p.routes) if (r.pts.length && r.pts.every(q=>inn(q[0],q[1]))) ids.push(r.id);
+  const cx=(x0+x1)/2, cy=(y0+y1)/2, hx=(x1-x0)/2, hy=(y1-y0)/2, raakt=(a,b)=>segHitsRect(a[0]-cx, a[1]-cy, b[0]-cx, b[1]-cy, hx, hy);
+  for (const r of p.routes) if (r.pts.length && (r.pts.some(q=>inn(q[0],q[1])) || r.pts.some((q,i)=>i>0 && raakt(r.pts[i-1], q)))) ids.push(r.id);
   for (const a of p.areas) if (inn(a.x,a.y) && inn(a.x+a.w,a.y+a.h)) ids.push(a.id);   // brandweerversie: dit zijn de zones
-  if (bkOn()) for (const o of (p.objects||[])) if (objCorners(o).every(q=>inn(q[0],q[1]))) ids.push(o.id);
-  if (p.walls && wallEdit && bkOn()){ const N=nmap(p.walls); for (const s of p.walls.segs){ const A=N.get(s.a), B=N.get(s.b); if (A && B && inn(A.x,A.y) && inn(B.x,B.y)) ids.push(s.id); }
+  if (bkOn()) for (const o of (p.objects||[])){ const c=objCorners(o), L=toLocal(o)(cx, cy);
+    if (c.some(q=>inn(q[0],q[1])) || c.some((q,i)=>raakt(c[(i+3)%4], q)) || (Math.abs(L[0])<=o.w/2 && Math.abs(L[1])<=o.h/2)) ids.push(o.id); }
+  if (p.walls && wallEdit && bkOn()){ const N=nmap(p.walls); for (const s of p.walls.segs){ const A=N.get(s.a), B=N.get(s.b); if (A && B && raakt([A.x,A.y],[B.x,B.y])) ids.push(s.id); }
     for (const o of (p.openings||[])){ const g=openGeo(p,o,N); if (g && inn(g.cx,g.cy)) ids.push(o.id); } }
   sel=[...new Set(d.base.concat(ids))]; render();
   if (ids.length) flash(`${sel.length} geselecteerd. Sleep er één om alles samen te verplaatsen; Delete verwijdert ze.`);

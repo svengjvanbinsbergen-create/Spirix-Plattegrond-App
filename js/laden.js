@@ -123,6 +123,7 @@ const Bewaren = (() => {
   try {
     await laad('js/editor.js');
     await laad('js/blad.js');
+    await laad('js/navigatie.js');
   } catch(e){ document.getElementById('laden').textContent = 'De tekentafel kon niet worden geladen. Herlaad de pagina.'; console.error(e); return; }
   Bewaren._koppel(rec);
   document.getElementById('laden').remove();

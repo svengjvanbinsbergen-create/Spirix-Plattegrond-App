@@ -96,6 +96,17 @@ body.viewmode #cv *{pointer-events:none!important}
 .kompas .mid{display:flex;align-items:center;justify-content:center}
 .kompas .mid svg{width:40px;height:40px}
 .zoom .btn{padding:5px 8px;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.zoom .zpct{font-size:11.5px;font-variant-numeric:tabular-nums;padding:5px 4px;min-width:48px}
+#cv.ruimte,#cv.ruimte *{cursor:grab!important}
+#cv.ruimte.pan,#cv.ruimte.pan *,#cv.pan *{cursor:grabbing!important}
+/* menu's van het zoompercentage en de rechtermuisknop (zelfde stijl als het kompasmenu) */
+.navmenu{position:fixed;z-index:60;min-width:220px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.14);padding:5px;display:flex;flex-direction:column;font-size:13px}
+.navmenu button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:16px;justify-content:space-between;padding:6px 9px;border-radius:6px;cursor:pointer;color:var(--ink)}
+.navmenu button:hover,.navmenu button:focus-visible{background:var(--green-l);color:var(--green-d)}
+.navmenu button[disabled]{opacity:.4;cursor:default;background:none;color:var(--ink)}
+.navmenu kbd{font-size:10.5px;color:var(--ink-3,#6b7680);border:0;background:none;padding:0}
+.navmenu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+@media print{.navmenu{display:none!important}}
 .hint{position:absolute;left:0;right:0;bottom:0;padding:6px 12px;background:rgba(255,255,255,.92);border-top:1px solid var(--line);font-size:12.5px;color:var(--ink-2);display:flex;gap:16px;align-items:center;white-space:nowrap;overflow:hidden}
 .hint>span,.hint>b{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .hint>span:first-child{flex:0 1 auto}
@@ -238,7 +249,11 @@ body.host .hostonly{display:inline-flex!important}
 #printView{position:fixed;inset:0;background:#5d6670;display:grid;grid-template-rows:auto 1fr;z-index:20}
 #printView[hidden]{display:none}
 .pv-top{display:flex;gap:10px;align-items:center;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
-.pv-pages{overflow:auto;padding:24px;display:flex;flex-direction:column;align-items:center;gap:24px}
+.pv-pages{overflow:auto;padding:24px;display:flex;flex-direction:column;align-items:flex-start;gap:24px}
+.pv-pages>.pv-wrap{margin-left:auto;margin-right:auto}   /* gecentreerd, maar ingezoomd blijft de linkerkant bereikbaar */
+.pv-pages.pv-ruimte,.pv-pages.pv-ruimte *{cursor:grab!important}
+.pv-pages.pv-pannen,.pv-pages.pv-pannen *{cursor:grabbing!important}
+.pv-zoom{font-variant-numeric:tabular-nums;min-width:58px;justify-content:center}
 .pv-wrap{box-shadow:0 6px 24px rgba(0,0,0,.35);background:#fff;flex:none}
 #printRoot{display:none}
 /* ---------- the printed page ---------- */

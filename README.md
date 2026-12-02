@@ -16,8 +16,10 @@ Ontruimingsplattegronden en calamiteitenplattegronden voor de brandweer maken en
 | `bewerken.html`, `js/laden.js` | Tekentafel laden en automatisch bewaren |
 | `js/editor.js` | De tekentafel (gemaakt uit het prototype met `tools/maak_editor.py`; niet met de hand wijzigen) |
 | `tools/editor_reparaties.py` | Reparaties bovenop het prototype; `maak_editor.py` past ze als laatste toe (los: `python3 tools/editor_reparaties.py js/editor.js`) |
-| `js/blad.js`, `css/blad.css` | Afdrukblad met vrije indeling |
+| `js/navigatie.js` | Navigeren, selecteren en kopiëren/plakken op de tekentafel (zoals Figma en tldraw); draait na `editor.js` |
+| `js/blad.js`, `css/blad.css` | Afdrukblad met vrije indeling (ook zoomen op het blad) |
 | `js/opslag.js` | Opslag (IndexedDB) |
+| `tests/navigatie.test.js` | Playwright-test voor zoomen, schuiven, selecteren en kopiëren/plakken: `node tests/navigatie.test.js` |
 | `vendor/pdfjs` | pdf.js 4.10.38 (Apache 2.0) om PDF's te lezen |
 
 Het oude losse HTML-bestand van het prototype open je via **Bestand openen** op het startscherm.
