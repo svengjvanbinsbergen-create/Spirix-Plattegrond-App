@@ -416,7 +416,8 @@ const BLAD = (() => {
      Ook gelijke tussenruimte (zoals Canva): ligt een blok in een rij met twee andere, dan kleeft het op dezelfde afstand
      (links, rechts of precies ertussen) en tonen twee maatlabels "= 12 mm" dat. Bij een andere maat kleeft de breedte of hoogte
      aan die van een ander blok (dat blok licht dan op). Hoek met Shift = verhouding houden (zoals Figma).
-     Alt = niet kleven, Shift = stappen van 0,1 mm in plaats van 1 mm. */
+     Alt = niet kleven en stappen van 0,1 mm; Shift = ook 0,1 mm, behalve op een hoek (daar houdt Shift de verhouding, zoals Figma).
+     Gelijke tussenruimte blijft staan zolang je binnen de kleefafstand blijft, ook als een randlijn vlakbij dichterbij komt. */
   const MARGE = 8, GREPEN = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'], MINB = 5, MINH = 4;
   const rond = v => Math.round(v*100)/100;
   function lijnenVoor(T, b){
@@ -432,12 +433,12 @@ const BLAD = (() => {
     const rij = T.blokken.filter(q => q.id !== b.id && Math.min(q[D] + q[DL], d2) - Math.max(q[D], d1) > 0.5).sort((a, c) => a[A] - c[A]);
     for (let i = 0; i < rij.length; i++) for (let j = 0; j < rij.length; j++){
       const q1 = rij[i], q2 = rij[j]; if (q1 === q2) continue;
-      const gap = q2[A] - (q1[A] + q1[L]); if (gap < 1) continue;
+      const gap = q2[A] - (q1[A] + q1[L]); if (gap < 2) continue;
       const dw = (Math.max(d1, q1[D], q2[D]) + Math.min(d2, q1[D] + q1[DL], q2[D] + q2[DL])) / 2;
       // rechts van q2 op dezelfde afstand, links van q1, of precies tussen q1 en q2
       uit.push([q2[A] + q2[L] + gap, {paren: [[q1[A] + q1[L], q2[A]], [q2[A] + q2[L], q2[A] + q2[L] + gap]], gap, dwars: dw}]);
       uit.push([q1[A] - gap - lengte, {paren: [[q1[A] - gap, q1[A]], [q1[A] + q1[L], q2[A]]], gap, dwars: dw}]);
-      const tussen = (gap - lengte) / 2; if (tussen >= 1) uit.push([q1[A] + q1[L] + tussen, {paren: [[q1[A] + q1[L], q1[A] + q1[L] + tussen], [q2[A] - tussen, q2[A]]], gap: tussen, dwars: dw}]);
+      const tussen = (gap - lengte) / 2; if (tussen >= 2) uit.push([q1[A] + q1[L] + tussen, {paren: [[q1[A] + q1[L], q1[A] + q1[L] + tussen], [q2[A] - tussen, q2[A]]], gap: tussen, dwars: dw}]);
     }
     return uit.filter(([v]) => Number.isFinite(v) && Math.abs(v - p0) < 200);
   }
@@ -451,18 +452,24 @@ const BLAD = (() => {
     if (!sleep) return;
     const b = blok(sleep.id), T = sjabloon(isCal()), [W, H] = maat(T), mm = 25.4/96/sc;
     const dx = (ev.clientX - sleep.x0) * mm, dy = (ev.clientY - sleep.y0) * mm, b0 = sleep.b0, g = sleep.g;
-    const stap = v => ev.shiftKey ? Math.round(v*10)/10 : Math.round(v);
+    const fijn = ev.altKey || (ev.shiftKey && !(g !== 'move' && g.length === 2)), stap = v => fijn ? Math.round(v*10)/10 : Math.round(v);
     const drempel = 7 * mm, L = lijnenVoor(T, b), vrij = ev.altKey;
-    const zetAs = (pos, maatV, randen, lijnen, max, gelijk) => {   // verplaatsen: kleven op begin, midden of eind, of gelijke tussenruimte; dan binnen het blad
+    const zetAs = (pos, maatV, randen, lijnen, max, gelijk, as) => {   // verplaatsen: kleven op begin, midden of eind, of gelijke tussenruimte; dan binnen het blad
       let k = vrij ? null : kleefBij(randen.map(o => pos + o), lijnen, drempel);
-      if (!vrij) for (const [v] of gelijk){ const d = v - pos; if (Math.abs(d) <= drempel && (k == null || Math.abs(d) < Math.abs(k) - 0.01)) k = d; }
+      // gelijke tussenruimte: wint als hij het dichtst bij is, en blijft dan staan zolang je binnen de drempel blijft
+      // (ook als een randlijn vlakbij intussen dichterbij komt), zodat hij niet na een paar pixels wegspringt
+      const vast = sleep.vast && sleep.vast[as];
+      if (!vrij && vast != null && gelijk.some(([v]) => Math.abs(v - vast) < 0.01) && Math.abs(vast - pos) <= drempel) k = vast - pos;
+      else { let gw = false;
+        if (!vrij) for (const [v] of gelijk){ const d = v - pos; if (Math.abs(d) <= drempel && (k == null || Math.abs(d) < Math.abs(k) - 0.01)){ k = d; gw = true; } }
+        sleep.vast = Object.assign(sleep.vast || {}, {[as]: gw ? rond(pos + k) : null}); }
       const v = k != null ? rond(pos + k) : stap(pos);
       return Math.max(0, Math.min(Math.max(0, max - maatV), v));
     };
     if (g === 'move'){
       const tx = Object.assign({}, b0, {x: b0.x + dx, y: b0.y + dy});
-      b.x = zetAs(b0.x + dx, b0.w, [0, b0.w/2, b0.w], L.X, W, gelijkVoor(T, tx, 'x', tx.x));
-      b.y = zetAs(b0.y + dy, b0.h, [0, b0.h/2, b0.h], L.Y, H, gelijkVoor(T, Object.assign({}, tx, {x: b.x}), 'y', tx.y));
+      b.x = zetAs(b0.x + dx, b0.w, [0, b0.w/2, b0.w], L.X, W, gelijkVoor(T, tx, 'x', tx.x), 'x');
+      b.y = zetAs(b0.y + dy, b0.h, [0, b0.h/2, b0.h], L.Y, H, gelijkVoor(T, Object.assign({}, tx, {x: b.x}), 'y', tx.y), 'y');
     } else {
       const rand = (v, lijnen) => { const k = vrij ? null : kleefBij([v], lijnen, drempel); return k != null ? rond(v + k) : stap(v); };
       // dezelfde breedte of hoogte als een ander blok telt ook als kleefpunt
@@ -534,7 +541,7 @@ const BLAD = (() => {
     o.innerHTML = h.join(''); o.hidden = false;
   }
   const verbergGidsen = () => { const o = document.querySelector('#pvPages .bw-gids'); if (o){ o.innerHTML = ''; o.hidden = true; } };
-  // pijltjestoetsen: 1 mm, Shift = 10 mm; een reeks tikken vlak na elkaar is één stap in Ongedaan maken
+  // pijltjestoetsen: 1 mm, Shift = 10 mm, Alt = 0,1 mm; een reeks tikken vlak na elkaar is één stap in Ongedaan maken
   let duw = null, duwT = null;
   function duwBlok(dx, dy){
     const b = sel && blok(sel); if (!b) return false;
@@ -565,7 +572,7 @@ const BLAD = (() => {
       <label class="bw-f"><span>Blok toevoegen</span><select id="bwNieuw"><option value="">Kies…</option>${Object.entries(NAMEN).filter(([k]) => k !== 'tabel' || cal).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div>`;
     if (b){
       h += `<div class="bw-sec"><h3>${esc(NAMEN[b.type] || b.type)}</h3><div class="bw-maat" id="bwPos" role="group" aria-label="Plek en maat in mm">${[['bwX', 'X', b.x, 'Afstand tot de linkerrand van het blad (mm)'], ['bwY', 'Y', b.y, 'Afstand tot de bovenrand van het blad (mm)'], ['bwW', 'B', b.w, 'Breedte (mm)'], ['bwH', 'H', b.h, 'Hoogte (mm)']].map(([id, l, v, t]) => `<label class="bw-f" title="${t}"><span>${l}</span><input type="number" id="${id}" step="0.5" min="0" value="${rond(v)}" aria-label="${t}"></label>`).join('')}</div>
-        <p class="muted">In mm vanaf linksboven op het blad. Pijltjestoetsen: 1 mm verschuiven, met Shift 10 mm. Esc: blok loslaten.</p>`;
+        <p class="muted">In mm vanaf linksboven op het blad. Pijltjestoetsen: 1 mm verschuiven, met Shift 10 mm, met Alt 0,1 mm. Esc: blok loslaten.</p>`;
       // bovenaan, zodat je het meteen ziet
       if (MEETBAAR[b.type]){
         const pn = pastNietOveral(b, cal), info = pasInfo && pasInfo.id === b.id ? pasInfo : null;
@@ -599,7 +606,7 @@ const BLAD = (() => {
       h += `<label class="check"><input type="checkbox" id="bwRand" ${b.rand ? 'checked' : ''}> Rand eromheen</label>
         <div class="bw-rij"><button class="btn" id="bwVoor">Naar voren</button><button class="btn" id="bwAchterNaar">Naar achteren</button></div>
         <div class="bw-rij"><button class="btn" id="bwDup">Dupliceren</button><button class="btn danger" id="bwWeg">Verwijderen</button></div></div>`;
-    } else h += `<div class="bw-sec"><p class="muted" style="margin:0">Klik een blok op het blad om het aan te passen. Sleep om te verplaatsen, sleep een hoek of zijkant voor de maat. Blokken kleven aan de randen van het blad, de marge (8 mm), het midden en andere blokken; roze lijnen en maten in mm laten zien waaraan, ook bij gelijke tussenruimte ("= 12 mm") en dezelfde maat als een ander blok (Alt = niet kleven, Shift = op 0,1 mm; een hoek met Shift houdt de verhouding). Pijltjestoetsen schuiven 1 mm, met Shift 10 mm. Een blok blijft altijd op het blad.</p></div>`;
+    } else h += `<div class="bw-sec"><p class="muted" style="margin:0">Klik een blok op het blad om het aan te passen. Sleep om te verplaatsen, sleep een hoek of zijkant voor de maat. Blokken kleven aan de randen van het blad, de marge (8 mm), het midden en andere blokken; roze lijnen en maten in mm laten zien waaraan, ook bij gelijke tussenruimte ("= 12 mm") en dezelfde maat als een ander blok (Alt = niet kleven en op 0,1 mm; Shift = op 0,1 mm, maar een hoek met Shift houdt de verhouding). Pijltjestoetsen schuiven 1 mm, met Shift 10 mm, met Alt 0,1 mm. Een blok blijft altijd op het blad.</p></div>`;
     // het veld waarin je net iets veranderde (Enter) houdt de focus, ook al is het paneel opnieuw opgebouwd
     const a = document.activeElement, fid = a && a.id && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) ? a.id : null;
     el.innerHTML = h; bindPaneel(T, b);
@@ -800,8 +807,8 @@ const BLAD = (() => {
       if (!ctrl && !ev.altKey && ev.shiftKey && c === 'Digit0'){ stop(); zetZoom(1); return; }
       if (!ctrl && !ev.altKey && ev.shiftKey && c === 'Digit1'){ stop(); zoomPassend(); return; }
       if (!ctrl && !ev.altKey && ev.shiftKey && c === 'Digit2'){ stop(); zoomBlok(); return; }
-      if (B.bewerken && !ctrl && !ev.altKey && /^Arrow(Left|Right|Up|Down)$/.test(k) && sel){
-        const d = ev.shiftKey ? 10 : 1, ddx = {ArrowLeft: -d, ArrowRight: d}[k] || 0, ddy = {ArrowUp: -d, ArrowDown: d}[k] || 0;
+      if (B.bewerken && !ctrl && !(ev.altKey && ev.shiftKey) && /^Arrow(Left|Right|Up|Down)$/.test(k) && sel){
+        const d = ev.altKey ? 0.1 : ev.shiftKey ? 10 : 1, ddx = {ArrowLeft: -d, ArrowRight: d}[k] || 0, ddy = {ArrowUp: -d, ArrowDown: d}[k] || 0;
         if (duwBlok(ddx, ddy)) stop(); return; }
     }, true);
     $('#pvBack').addEventListener('click', () => { if (B.bewerken) aanUit(false); });

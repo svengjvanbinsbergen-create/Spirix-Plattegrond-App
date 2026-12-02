@@ -103,6 +103,7 @@ async function scenario(br, basis, W, H, shots){
   // Alt = niet kleven
   p = await midden(b); await sleep(p, await scherm(8 + b.w / 2 + 1.3, b.y + b.h / 2), { alt: true });
   b = await blok('noord'); ok(!dicht(b.x, 8, 0.2), 'met Alt kleeft het niet', b);
+  ok(Math.round(b.x * 10) !== Math.round(b.x) * 10, 'met Alt: stappen van 0,1 mm (fijn verschuiven)', b);
 
   // blijft op het blad: ver naar links, boven, rechts en onder slepen
   p = await midden(b); await sleep(p, [p[0] - 2000, p[1] - 2000]);
@@ -158,6 +159,9 @@ async function scenario(br, basis, W, H, shots){
   await pg.keyboard.press('ArrowRight'); await pg.keyboard.press('ArrowRight'); await pg.keyboard.press('Shift+ArrowDown'); await pg.keyboard.press('ArrowUp');
   b = await blok('noord');
   ok(b.x === 102 && b.y === 109, 'pijltjes: 1 mm per tik, met Shift 10 mm', b);
+  { const u1 = pg.url(); await pg.keyboard.press('Alt+ArrowLeft'); await pg.keyboard.press('Alt+ArrowLeft'); await pg.keyboard.press('Alt+ArrowUp'); const q = await blok('noord');
+    ok(dicht(q.x, 101.8, 0.001) && dicht(q.y, 108.9, 0.001) && pg.url() === u1, 'Alt+pijltje: 0,1 mm (en de browser gaat niet terug)', q);
+    await pg.keyboard.press('Alt+ArrowRight'); await pg.keyboard.press('Alt+ArrowRight'); await pg.keyboard.press('Alt+ArrowDown'); }
   ok(await undo() === u0 + 1, 'een reeks pijltjestikken is één stap in Ongedaan maken', { u: await undo(), u0 });
   ok(await pg.evaluate(() => document.getElementById('bwX').value === '102' && document.getElementById('bwY').value === '109'), 'de velden X en Y in het paneel lopen mee');
   await shot('pijltjes');
@@ -244,6 +248,11 @@ async function scenario(br, basis, W, H, shots){
   b = await blok('noord');
   ok(b.x === 140 && b.y === 100, 'rechts naast twee blokken: kleeft op dezelfde tussenruimte (30 mm)', b);
   ok(t.maten.filter(m => m === '= 30 mm').length === 2, 'tijdens slepen: twee maatlabels "= 30 mm"', t.maten);
+  // gelijke tussenruimte houdt vast: over een stuk van minstens 4 schermpixels aan weerszijden blijft hij op 140 mm staan
+  { p = await midden(b); const f0 = (await scherm(0, 0))[2], c0 = await scherm(150, 110); await pg.mouse.move(p[0], p[1]); await pg.mouse.down(); const xs = [];
+    for (const i of [0, 1, 2, 3, 4, 3, 2, 1, 0, -1, -2, -3, -4]){ await pg.mouse.move(c0[0] + i, c0[1]); xs.push((await blok('noord')).x); }
+    await pg.mouse.up();
+    ok(xs.every(x => x === 140), 'gelijke tussenruimte blijft staan als je ±4 schermpixels doorschuift', { xs, f0 }); b = await blok('noord'); }
   p = await midden(b); t = await sleep(p, await scherm(55.8 + 10, 110));
   b = await blok('noord'); ok(b.x === 55 && t.maten.filter(m => m === '= 5 mm').length === 2, 'tussen twee blokken: precies in het midden, "= 5 mm" aan beide kanten', { b, m: t.maten });
   ok((await gelijk()).length === 0, 'na loslaten zijn de labels weg');
