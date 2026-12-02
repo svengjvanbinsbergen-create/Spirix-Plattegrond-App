@@ -107,8 +107,10 @@
       for (const r of volgorde){ const naam = klantVan(r), key = naam ? plat(naam) : '';
         if (!groepen.has(key)) groepen.set(key, {naam: naam || ZONDER, l: [], tel: new Map()}); const g = groepen.get(key); g.l.push(r);
         if (naam) g.tel.set(naam, (g.tel.get(naam) || 0) + 1); }
-      // meest gebruikte schrijfwijze (bij gelijk aantal: die bovenaan in de huidige sortering)
-      for (const g of groepen.values()){ let best = 0; for (const [n, c] of g.tel) if (c > best){ best = c; g.naam = n; } }
+      // meest gebruikte schrijfwijze
+      // bij gelijk aantal: de schrijfwijze met de meeste hoofdletters aan het begin van een woord ("Bakkerij De Vries")
+      const hoofd = n => (n.match(/(^|\s)\p{Lu}/gu) || []).length;
+      for (const g of groepen.values()){ let best = 0, bh = -1; for (const [n, c] of g.tel){ const h = hoofd(n); if (c > best || (c === best && h > bh)){ best = c; bh = h; g.naam = n; } } }
       // volgorde van de klanten: A–Z, of (laatst gewijzigd) de klant met het laatst gewijzigde project bovenaan; "Zonder klant" onderaan
       const gl = [...groepen.entries()]; if (sorteer !== 'recent') gl.sort((a, b) => abc(a[1].naam, b[1].naam));
       gl.sort((a, b) => (a[0] === '') - (b[0] === ''));
