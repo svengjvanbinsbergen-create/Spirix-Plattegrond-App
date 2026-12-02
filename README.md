@@ -11,15 +11,16 @@ Ontruimingsplattegronden en calamiteitenplattegronden voor de brandweer maken en
 
 | Pad | Wat |
 | --- | --- |
-| `index.html`, `js/start.js` | Startscherm: projecten, nieuw project, bestand openen |
+| `index.html`, `js/start.js` | Startscherm: projecten zoeken en sorteren, status (concept / vastgesteld met datum en versie), naam wijzigen, dupliceren, verwijderen met ongedaan maken; nieuw project, bestand openen |
 | `js/inlezen.js`, `js/herkennen.js`, `js/dxf.js` | Plattegrond inlezen en muren herkennen |
 | `bewerken.html`, `js/laden.js` | Tekentafel laden en automatisch bewaren |
 | `js/editor.js` | De tekentafel (gemaakt uit het prototype met `tools/maak_editor.py`; niet met de hand wijzigen) |
 | `tools/editor_reparaties.py` | Reparaties bovenop het prototype; `maak_editor.py` past ze als laatste toe (los: `python3 tools/editor_reparaties.py js/editor.js`) |
 | `js/navigatie.js` | Navigeren, selecteren en kopiëren/plakken op de tekentafel (zoals Figma en tldraw); draait na `editor.js` |
-| `js/blad.js`, `css/blad.css` | Afdrukblad met vrije indeling (ook zoomen op het blad) |
+| `js/blad.js`, `css/blad.css` | Afdrukblad met vrije indeling: slimme hulplijnen en maten, grepen op alle hoeken en zijkanten, pijltjestoetsen (ook zoomen op het blad) |
 | `js/opslag.js` | Opslag (IndexedDB) |
 | `tests/navigatie.test.js` | Playwright-test voor zoomen, schuiven, selecteren en kopiëren/plakken: `node tests/navigatie.test.js` |
+| `tests/start.test.js`, `tests/indeling.test.js` | Playwright-tests voor het startscherm en voor "Indeling aanpassen" op het afdrukblad: `node tests/start.test.js`, `node tests/indeling.test.js` |
 | `vendor/pdfjs` | pdf.js 4.10.38 (Apache 2.0) om PDF's te lezen |
 
 Het oude losse HTML-bestand van het prototype open je via **Bestand openen** op het startscherm.

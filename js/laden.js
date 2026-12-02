@@ -78,6 +78,9 @@ const Bewaren = (() => {
       try { kanaal = new BroadcastChannel('spirix-plattegrond');
         kanaal.onmessage = ev => { const m = ev.data || {}; if (m.id !== id || herladen) return;
           if (m.weg) return verwijderd();
+          // verwijderen ongedaan gemaakt op het startscherm: het project is terug, precies zoals het was; gewoon verder werken
+          if (m.terug && weg && m.stempel === basis){ weg = false; B.fout = null; const d = document.getElementById('dlgBewaren'); if (d && d.open) d.close();
+            try { updateSaveState(); } catch(e){} if (dirty) B.straks(); return; }   // eslint-disable-line no-undef
           if (!m.stempel || m.stempel === basis) return;
           if (!dirty && !bezig) herlaad(); else B.nu(); };   // eslint-disable-line no-undef
       } catch(e){ kanaal = null; } },

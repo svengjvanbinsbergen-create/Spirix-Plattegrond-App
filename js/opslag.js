@@ -47,6 +47,8 @@ const Opslag = (() => {
       });
     },
     stempel,
+    // precies zo terugzetten als het was (ongedaan maken op het startscherm): gewijzigd en stempel blijven gelijk
+    terugzetten: rec => tx('readwrite', s => s.put(rec)).then(() => rec),
     verwijder: id => tx('readwrite', s => s.delete(id)),
     // vraag de browser om de opslag niet zomaar op te ruimen
     vastzetten: () => { try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch(e){} }
@@ -57,7 +59,7 @@ const Opslag = (() => {
 function leegProjectData(naam, adres){
   return {
     version: 1, app: 'spirix-plattegrond', parts: [], shapes: {},
-    settings: { bedrijf: naam || '', address: adres ? 'ADRES:  ' + adres.toUpperCase() : '', iconSize: 56, routeWidth: 40, greyPrint: true, vastgesteld: '' }
+    settings: { bedrijf: naam || '', address: adres ? 'ADRES:  ' + adres.toUpperCase() : '', iconSize: 56, routeWidth: 40, greyPrint: true, vastgesteld: '', revisie: {status: 'concept'} }
   };
 }
 

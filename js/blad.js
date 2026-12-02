@@ -323,9 +323,9 @@ const BLAD = (() => {
     const r = box.getBoundingClientRect(); if (cx == null){ cx = r.left + r.width/2; cy = r.top + r.height/2; }
     const a = anker || ankerBij(cx, cy), [W, H] = maat(sjabloon(isCal()));
     zoom = sc = z;
-    for (const el of bladen()){ el.style.width = W*PXMM*z + 'px'; el.style.height = H*PXMM*z + 'px'; if (el.firstElementChild) el.firstElementChild.style.transform = `scale(${z})`; }
+    for (const el of bladen()){ el.style.width = W*PXMM*z + 'px'; el.style.height = H*PXMM*z + 'px'; if (el.firstElementChild){ el.firstElementChild.style.transform = `scale(${z})`; el.firstElementChild.style.setProperty('--isc', String(1/z)); } }
     plaats(a.w, cx - a.fx*W*PXMM*z, cy - a.fy*H*PXMM*z);
-    toonZoom();
+    toonZoom(); if (B.bewerken) klein();
   }
   // schuiven met dx, dy schermpixels (spatie+slepen, middelste knop, touchpad, een vinger op een tablet)
   function schuifStart(){ const w = bladen()[0]; if (!w) return null; if (zoom == null) zoom = sc; const q = w.getBoundingClientRect(); return {w, L: q.left, T: q.top}; }
@@ -368,11 +368,12 @@ const BLAD = (() => {
     if (!h){ box.innerHTML = '<p style="color:#fff;padding:20px">Er is nog geen ophanglocatie. Plaats er eerst een op de kaart; dan kun je hier de indeling van het blad maken.</p>'; paneel(); return; }
     const [p, o] = h, T = sjabloon(isCal()), [W, H] = maat(T), pxPerMm = 96/25.4, sx = box.scrollLeft, sy = box.scrollTop;
     sc = zoom || passendIndeling(box, W, H);
-    box.innerHTML = `<div class="pv-wrap bw" style="width:${W*pxPerMm*sc}px;height:${H*pxPerMm*sc}px"><div class="bw-in" style="transform:scale(${sc});transform-origin:0 0">${bladHTML(p, o, isCal(), sel)}</div></div>`;
+    box.innerHTML = `<div class="pv-wrap bw" style="width:${W*pxPerMm*sc}px;height:${H*pxPerMm*sc}px"><div class="bw-in" style="transform:scale(${sc});transform-origin:0 0;--isc:${1/sc}">${bladHTML(p, o, isCal(), sel)}</div><div class="bw-gids" aria-hidden="true"></div></div>`;
     box.querySelectorAll('.bb').forEach(el => {
-      el.insertAdjacentHTML('beforeend', '<i class="bg-grip" data-g="se"></i><i class="bg-grip" data-g="e"></i><i class="bg-grip" data-g="s"></i>');
+      el.insertAdjacentHTML('beforeend', GREPEN.map(g => `<i class="bg-grip" data-g="${g}"></i>`).join(''));
       el.onpointerdown = ev => start(ev, el.dataset.b, ev.target.dataset.g || 'move');
     });
+    klein();
     box.querySelector('.bw').onpointerdown = ev => { if (ev.target.closest('.bb')) return; sel = null; teken(); };
     if (zoom == null) ofs = null;
     zetPlek(); box.scrollLeft = sx; box.scrollTop = sy; toonZoom();
@@ -386,36 +387,108 @@ const BLAD = (() => {
     markeer(box, el => el.classList.contains('bb-legenda') && !!blok(el.dataset.b) && pastNietOveral(blok(el.dataset.b), cal));
   }
   function blok(id){ return sjabloon(isCal()).blokken.find(b => b.id === id); }
+  // kleine blokken (op het scherm): alleen de hoekgrepen, anders bedekken de grepen het hele blok
+  // (laag: geen grepen links en rechts, die zouden op de hoekgrepen liggen; smal: geen grepen boven en onder)
+  function klein(){ document.querySelectorAll('#pvPages .bw .bb').forEach(el => { const b = blok(el.dataset.b); if (!b) return;
+    el.classList.toggle('laag', b.h*PXMM*sc < 72); el.classList.toggle('smal', b.w*PXMM*sc < 72); }); }
   function start(ev, id, g){
     ev.preventDefault(); ev.stopPropagation();
     const b = blok(id); if (!b) return;
     if (sel !== id){ sel = id; teken(); }
     const voor = snapshot();   // pas bij loslaten een stap in Ongedaan maken, en alleen als het blok echt verschoof
     sleep = {id, g, x0: ev.clientX, y0: ev.clientY, b0: {x: b.x, y: b.y, w: b.w, h: b.h}};
-    const mv = e => beweeg(e), up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); sleep = null; stapAls(voor); teken(); };
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    const mv = e => beweeg(e), up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); sleep = null; verbergGidsen(); stapAls(voor); teken(); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  }
+  /* Slimme hulplijnen (zoals Canva en Figma): een blok kleeft aan de randen van het blad, de marge (8 mm), het midden van het
+     blad en de randen en middens van andere blokken. Roze lijnen tonen waaraan het kleeft; maatlabels tonen de afstand in mm tot
+     het dichtstbijzijnde blok (of de rand van het blad) aan elke kant. Een blok blijft altijd binnen het blad.
+     Alt = niet kleven, Shift = stappen van 0,1 mm in plaats van 1 mm. */
+  const MARGE = 8, GREPEN = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'], MINB = 5, MINH = 4;
+  const rond = v => Math.round(v*100)/100;
+  function lijnenVoor(T, b){
+    const [W, H] = maat(T), X = [[0, null], [W, null], [MARGE, null], [W - MARGE, null], [W/2, null]], Y = [[0, null], [H, null], [MARGE, null], [H - MARGE, null], [H/2, null]];
+    for (const q of T.blokken) if (q.id !== b.id){ X.push([q.x, q], [q.x + q.w, q], [q.x + q.w/2, q]); Y.push([q.y, q], [q.y + q.h, q], [q.y + q.h/2, q]); }
+    return {X, Y};
+  }
+  // beste kleefpunt voor een of meer randen (posities v + offset); geeft de verschuiving, of 0
+  function kleefBij(randen, lijnen, drempel){
+    let best = null;
+    for (const v of randen) for (const [l] of lijnen){ const d = l - v; if (Math.abs(d) <= drempel && (!best || Math.abs(d) < Math.abs(best))) best = d; }
+    return best;
   }
   function beweeg(ev){
     if (!sleep) return;
     const b = blok(sleep.id), T = sjabloon(isCal()), [W, H] = maat(T), mm = 25.4/96/sc;
-    const dx = (ev.clientX - sleep.x0) * mm, dy = (ev.clientY - sleep.y0) * mm, b0 = sleep.b0;
-    const r = v => ev.shiftKey ? Math.round(v*10)/10 : Math.round(v);
-    // uitlijnen op randen van het blad en van andere blokken
-    const lijnenX = [0, W, W/2], lijnenY = [0, H, H/2];
-    for (const q of T.blokken) if (q.id !== b.id){ lijnenX.push(q.x, q.x + q.w); lijnenY.push(q.y, q.y + q.h); }
-    const kleef = (v, lijnen) => { if (ev.altKey) return v; let best = v, bd = 2; for (const l of lijnen){ const d = Math.abs(l - v); if (d < bd){ bd = d; best = l; } } return best; };
-    if (sleep.g === 'move'){
-      let x = b0.x + dx, y = b0.y + dy;
-      const kx = kleef(x, lijnenX), kx2 = kleef(x + b0.w, lijnenX) - b0.w; x = Math.abs(kx - x) <= Math.abs(kx2 - x) ? kx : kx2;
-      const ky = kleef(y, lijnenY), ky2 = kleef(y + b0.h, lijnenY) - b0.h; y = Math.abs(ky - y) <= Math.abs(ky2 - y) ? ky : ky2;
-      b.x = r(Math.max(-5, Math.min(W - 5, x))); b.y = r(Math.max(-5, Math.min(H - 5, y)));
+    const dx = (ev.clientX - sleep.x0) * mm, dy = (ev.clientY - sleep.y0) * mm, b0 = sleep.b0, g = sleep.g;
+    const stap = v => ev.shiftKey ? Math.round(v*10)/10 : Math.round(v);
+    const drempel = 7 * mm, L = lijnenVoor(T, b), vrij = ev.altKey;
+    const zetAs = (pos, maatV, randen, lijnen, max) => {   // verplaatsen: kleven op begin, midden of eind; dan binnen het blad
+      const k = vrij ? null : kleefBij(randen.map(o => pos + o), lijnen, drempel);
+      const v = k != null ? rond(pos + k) : stap(pos);
+      return Math.max(0, Math.min(Math.max(0, max - maatV), v));
+    };
+    if (g === 'move'){
+      b.x = zetAs(b0.x + dx, b0.w, [0, b0.w/2, b0.w], L.X, W);
+      b.y = zetAs(b0.y + dy, b0.h, [0, b0.h/2, b0.h], L.Y, H);
     } else {
-      if (sleep.g.includes('e')) b.w = r(Math.max(5, kleef(b0.x + b0.w + dx, lijnenX) - b0.x));
-      if (sleep.g.includes('s')) b.h = r(Math.max(4, kleef(b0.y + b0.h + dy, lijnenY) - b0.y));
+      const rand = (v, lijnen) => { const k = vrij ? null : kleefBij([v], lijnen, drempel); return k != null ? rond(v + k) : stap(v); };
+      let x1 = b0.x, x2 = b0.x + b0.w, y1 = b0.y, y2 = b0.y + b0.h;
+      if (g.includes('e')) x2 = Math.min(W, Math.max(x1 + MINB, rand(x2 + dx, L.X)));
+      if (g.includes('w')) x1 = Math.max(0, Math.min(x2 - MINB, rand(x1 + dx, L.X)));
+      if (g.includes('s')) y2 = Math.min(H, Math.max(y1 + MINH, rand(y2 + dy, L.Y)));
+      if (g.includes('n')) y1 = Math.max(0, Math.min(y2 - MINH, rand(y1 + dy, L.Y)));
+      b.x = rond(x1); b.y = rond(y1); b.w = rond(x2 - x1); b.h = rond(y2 - y1);
     }
-    const el = document.querySelector(`.bb[data-b="${b.id}"]`);
+    naBlokWijziging(b, T, !vrij);
+  }
+  function naBlokWijziging(b, T, gidsen){
+    const el = document.querySelector(`#pvPages .bb[data-b="${b.id}"]`);
     if (el){ el.style.left = b.x + 'mm'; el.style.top = b.y + 'mm'; el.style.width = b.w + 'mm'; el.style.height = b.h + 'mm'; }
-    const info = $('#bwPos'); if (info) info.textContent = `${b.x} , ${b.y} mm · ${b.w} × ${b.h} mm`;
+    const info = $('#bwPos'); if (info) info.textContent = `${mm(b.x)} , ${mm(b.y)} mm · ${mm(b.w)} × ${mm(b.h)} mm`;
+    toonGidsen(b, T, gidsen);
+  }
+  // roze hulplijnen en maatlabels, in schermpixels over het blad (scherp op elke zoom)
+  function toonGidsen(b, T, gidsen){
+    const o = document.querySelector('#pvPages .bw-gids'); if (!o) return;
+    const [W, H] = maat(T), f = PXMM*sc, h = [], E = 0.01;
+    const lijn = (x1, y1, x2, y2, cls) => h.push(`<i class="${cls}" style="left:${Math.min(x1, x2)*f}px;top:${Math.min(y1, y2)*f}px;width:${Math.max(1, Math.abs(x2 - x1)*f)}px;height:${Math.max(1, Math.abs(y2 - y1)*f)}px"></i>`);
+    if (gidsen){
+      const L = lijnenVoor(T, b), gezien = new Set();
+      for (const v of [b.x, b.x + b.w/2, b.x + b.w]) for (const [l, q] of L.X) if (Math.abs(l - v) < E){
+        const y1 = q ? Math.min(q.y, b.y) : 0, y2 = q ? Math.max(q.y + q.h, b.y + b.h) : H, k = `x${rond(l)}:${y1}:${y2}`; if (gezien.has(k)) continue; gezien.add(k);
+        lijn(l, y1, l, y2, 'gl gl-v'); }
+      for (const v of [b.y, b.y + b.h/2, b.y + b.h]) for (const [l, q] of L.Y) if (Math.abs(l - v) < E){
+        const x1 = q ? Math.min(q.x, b.x) : 0, x2 = q ? Math.max(q.x + q.w, b.x + b.w) : W, k = `y${rond(l)}:${x1}:${x2}`; if (gezien.has(k)) continue; gezien.add(k);
+        lijn(x1, l, x2, l, 'gl gl-h'); }
+    }
+    // afstand tot het dichtstbijzijnde blok aan elke kant (dat ernaast ligt), anders tot de rand van het blad
+    const naast = (a1, a2, c1, c2) => Math.min(a2, c2) - Math.max(a1, c1) > E;
+    const andere = T.blokken.filter(q => q.id !== b.id);
+    const kant = (gap, x1, y1, x2, y2) => { if (gap < 0.05) return;
+      lijn(x1, y1, x2, y2, 'gm ' + (y1 === y2 ? 'gm-h' : 'gm-v'));
+      h.push(`<span class="gm-lbl" style="left:${(x1 + x2)/2*f}px;top:${(y1 + y2)/2*f}px">${mm(rond(gap))} mm</span>`); };
+    const cy = b.y + b.h/2, cx = b.x + b.w/2;
+    let l = 0; for (const q of andere) if (naast(q.y, q.y + q.h, b.y, b.y + b.h) && q.x + q.w <= b.x + E) l = Math.max(l, q.x + q.w); kant(b.x - l, l, cy, b.x, cy);
+    let r = W; for (const q of andere) if (naast(q.y, q.y + q.h, b.y, b.y + b.h) && q.x >= b.x + b.w - E) r = Math.min(r, q.x); kant(r - b.x - b.w, b.x + b.w, cy, r, cy);
+    let t = 0; for (const q of andere) if (naast(q.x, q.x + q.w, b.x, b.x + b.w) && q.y + q.h <= b.y + E) t = Math.max(t, q.y + q.h); kant(b.y - t, cx, t, cx, b.y);
+    let u = H; for (const q of andere) if (naast(q.x, q.x + q.w, b.x, b.x + b.w) && q.y >= b.y + b.h - E) u = Math.min(u, q.y); kant(u - b.y - b.h, cx, b.y + b.h, cx, u);
+    o.innerHTML = h.join(''); o.hidden = false;
+  }
+  const verbergGidsen = () => { const o = document.querySelector('#pvPages .bw-gids'); if (o){ o.innerHTML = ''; o.hidden = true; } };
+  // pijltjestoetsen: 1 mm, Shift = 10 mm; een reeks tikken vlak na elkaar is één stap in Ongedaan maken
+  let duw = null, duwT = null;
+  function duwBlok(dx, dy){
+    const b = sel && blok(sel); if (!b) return false;
+    const T = sjabloon(isCal()), [W, H] = maat(T), nu = Date.now();
+    const vervolg = duw && duw.id === b.id && nu - duw.t < 1000 && undoStack[undoStack.length - 1] === duw.voor;
+    const voor = vervolg ? null : snapshot();
+    b.x = rond(Math.max(0, Math.min(Math.max(0, W - b.w), b.x + dx))); b.y = rond(Math.max(0, Math.min(Math.max(0, H - b.h), b.y + dy)));
+    if (vervolg){ duw.t = nu; markDirty(); }
+    else if (stapAls(voor)) duw = {id: b.id, voor, t: nu};
+    naBlokWijziging(b, T, false); markeerScherm();
+    clearTimeout(duwT); duwT = setTimeout(verbergGidsen, 1200);
+    return true;
   }
 
   const NAMEN = {kaart: 'Plattegrond', mini: 'Overzichtskaartje', noord: 'Noordpijl', legenda: 'Legenda', tekst: 'Tekstvak', regel: 'Tekstregel', logo: 'Logo of afbeelding', tabel: 'Tabel gevaarlijke stoffen'};
@@ -433,7 +506,7 @@ const BLAD = (() => {
       <p class="muted">Groen is de kleur voor vluchten (NEN-ISO 7010), rood voor brand. Kies je een andere kleur, houd het dan goed leesbaar.</p>
       <label class="bw-f"><span>Blok toevoegen</span><select id="bwNieuw"><option value="">Kies…</option>${Object.entries(NAMEN).filter(([k]) => k !== 'tabel' || cal).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div>`;
     if (b){
-      h += `<div class="bw-sec"><h3>${esc(NAMEN[b.type] || b.type)}</h3><p class="muted" id="bwPos">${b.x} , ${b.y} mm · ${b.w} × ${b.h} mm</p>`;
+      h += `<div class="bw-sec"><h3>${esc(NAMEN[b.type] || b.type)}</h3><p class="muted" id="bwPos">${mm(b.x)} , ${mm(b.y)} mm · ${mm(b.w)} × ${mm(b.h)} mm</p><p class="muted">Pijltjestoetsen: 1 mm verschuiven, met Shift 10 mm.</p>`;
       // bovenaan, zodat je het meteen ziet
       if (MEETBAAR[b.type]){
         const pn = pastNietOveral(b, cal), info = pasInfo && pasInfo.id === b.id ? pasInfo : null;
@@ -467,7 +540,7 @@ const BLAD = (() => {
       h += `<label class="check"><input type="checkbox" id="bwRand" ${b.rand ? 'checked' : ''}> Rand eromheen</label>
         <div class="bw-rij"><button class="btn" id="bwVoor">Naar voren</button><button class="btn" id="bwAchterNaar">Naar achteren</button></div>
         <div class="bw-rij"><button class="btn" id="bwDup">Dupliceren</button><button class="btn danger" id="bwWeg">Verwijderen</button></div></div>`;
-    } else h += `<div class="bw-sec"><p class="muted" style="margin:0">Klik een blok op het blad om het aan te passen. Sleep om te verplaatsen, sleep de hoek rechtsonder voor de maat. Blokken lijnen vanzelf uit (Alt = niet uitlijnen, Shift = op 0,1 mm).</p></div>`;
+    } else h += `<div class="bw-sec"><p class="muted" style="margin:0">Klik een blok op het blad om het aan te passen. Sleep om te verplaatsen, sleep een hoek of zijkant voor de maat. Blokken kleven aan de randen van het blad, de marge (8 mm), het midden en andere blokken; roze lijnen en maten in mm laten zien waaraan (Alt = niet kleven, Shift = op 0,1 mm). Pijltjestoetsen schuiven 1 mm, met Shift 10 mm. Een blok blijft altijd op het blad.</p></div>`;
     el.innerHTML = h; bindPaneel(T, b);
   }
   function bindPaneel(T, b){
@@ -649,6 +722,9 @@ const BLAD = (() => {
       if (!ctrl && !ev.altKey && ev.shiftKey && c === 'Digit0'){ stop(); zetZoom(1); return; }
       if (!ctrl && !ev.altKey && ev.shiftKey && c === 'Digit1'){ stop(); zoomPassend(); return; }
       if (!ctrl && !ev.altKey && ev.shiftKey && c === 'Digit2'){ stop(); zoomBlok(); return; }
+      if (B.bewerken && !ctrl && !ev.altKey && /^Arrow(Left|Right|Up|Down)$/.test(k) && sel){
+        const d = ev.shiftKey ? 10 : 1, ddx = {ArrowLeft: -d, ArrowRight: d}[k] || 0, ddy = {ArrowUp: -d, ArrowDown: d}[k] || 0;
+        if (duwBlok(ddx, ddy)) stop(); return; }
     }, true);
     $('#pvBack').addEventListener('click', () => { if (B.bewerken) aanUit(false); });
     document.addEventListener('keydown', ev => {

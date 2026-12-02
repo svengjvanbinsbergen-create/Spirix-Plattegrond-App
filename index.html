@@ -28,8 +28,20 @@
     <span>PNG, JPG, PDF of DXF · of een reservekopie (.json)</span>
     <div class="rij"><button class="btn primary" id="bKies" type="button">Bestand kiezen</button><button class="btn" id="bFoto" type="button">📷 Foto maken</button><button class="btn" id="bNieuw2" type="button">Leeg beginnen</button></div>
   </div>
-  <h2 id="kopLijst" hidden>Projecten</h2>
+  <div id="leeg" class="leeg card" hidden>
+    <h2>Nog geen projecten</h2>
+    <p>Een project is één bedrijf of gebouw, met een plattegrond per gebouwdeel of verdieping. Sleep een plattegrond in het vak hierboven, of begin leeg en lees de plattegrond daarna in.</p>
+    <button class="btn primary" id="bNieuw3" type="button">+ Nieuw project</button>
+  </div>
+  <div class="lijstkop" id="lijstKop" hidden>
+    <h2 id="kopLijst">Projecten <span class="aantal" id="aantal"></span></h2>
+    <span class="ruimte"></span>
+    <label class="zoek"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><input id="zoek" type="search" placeholder="Zoeken op naam, adres of gebouwdeel" aria-label="Projecten zoeken" autocomplete="off"><kbd title="Druk / om te zoeken">/</kbd></label>
+    <label class="sorteer"><span>Sorteren</span><select id="sorteer" aria-label="Sorteren"><option value="recent">Laatst gewijzigd</option><option value="naam">Naam (A–Z)</option></select></label>
+  </div>
   <div id="lijst" class="lijst"></div>
+  <div id="geenTreffers" class="leeg zacht" hidden><p id="geenTekst"></p><button class="btn" id="bWis" type="button">Zoekterm wissen</button></div>
+  <p class="s sneltoets" id="sneltoets" hidden>Sneltoetsen: <kbd>/</kbd> zoeken · <kbd>F2</kbd> naam wijzigen · <kbd>Delete</kbd> verwijderen · <kbd>Ctrl</kbd>+<kbd>Z</kbd> ongedaan maken (met de focus op een project)</p>
 </main>
 
 <!-- nieuw project -->
@@ -41,6 +53,21 @@
     <div class="knoppen"><button class="btn" value="weg" type="button" data-sluit>Annuleren</button><button class="btn primary" value="ok" id="nKnop">Verder: plattegrond inlezen</button></div>
   </form>
 </dialog>
+
+<!-- status van een project: concept of vastgesteld (met datum en versienummer) -->
+<dialog id="dlgStatus" class="venster klein">
+  <form method="dialog" id="fStatus">
+    <h2>Status van <span id="stNaam"></span></h2>
+    <div class="keuze" role="radiogroup" aria-label="Status">
+      <label class="vink"><input type="radio" name="stStatus" value="concept"> <span><b>Concept</b><br><span class="s">Nog in bewerking of nog niet goedgekeurd.</span></span></label>
+      <label class="vink"><input type="radio" name="stStatus" value="vastgesteld"> <span><b>Vastgesteld</b><br><span class="s">Goedgekeurd en in gebruik, met datum en versienummer.</span></span></label>
+    </div>
+    <div class="rij" id="stVast"><label class="veld"><span>Vastgesteld op</span><input type="date" id="stDatum"></label><label class="veld"><span>Versie</span><input type="number" id="stVersie" min="1" max="999" step="1" inputmode="numeric"></label></div>
+    <div class="knoppen"><button class="btn" type="button" data-sluit>Annuleren</button><button class="btn primary" id="stKnop">Opslaan</button></div>
+  </form>
+</dialog>
+
+<div id="startToast" class="start-toast toast" role="status" aria-live="polite" hidden></div>
 
 <dialog id="dlgMelding" class="venster klein"><p id="mTekst"></p><div class="knoppen"><button class="btn" id="mNee" type="button"></button><button class="btn primary" id="mJa" type="button"></button></div></dialog>
 
