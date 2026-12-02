@@ -16,7 +16,7 @@
      Naam, status, dupliceren en verwijderen zijn ook direct ongedaan te maken (melding of Ctrl+Z), maar nooit over werk heen
      dat intussen in een ander tabblad is gedaan. Andere tabbladen (startscherm of tekentafel) melden wat ze bewaren;
      deze lijst ververst dan vanzelf. */
-  const KANAAL = 'spirix-plattegrond', SORT = 'opg-start-sorteer', WEERGAVE = 'opg-start-weergave', DAGEN = 30;
+  const KANAAL = 'spirix-plattegrond', SORT = 'opg-start-sorteer', WEERGAVE = 'opg-start-weergave', GROEP = 'opg-start-groep', DICHT = 'opg-start-dicht', DAGEN = 30;
   const PAGINA = Math.random().toString(36).slice(2);   // eigen berichten niet als "ander tabblad" behandelen
   const meld = m => { try { const k = new BroadcastChannel(KANAAL); k.postMessage(Object.assign({van: 'start', bron: PAGINA}, m)); k.close(); } catch(e){} };
   const kopie = r => JSON.parse(JSON.stringify(r));
@@ -34,15 +34,19 @@
     return `<span class="badge b-goed"${v.oud ? ` title="${esc(Revisie.overgenomenUitleg(inst(r)))}"` : ''}>Vastgesteld${v.oud ? ' (overgenomen)' : ''}</span> <span class="s">versie ${esc(v.versie)}${v.datum ? ' · ' + esc(Revisie.dag(v.datum)) : ''}${door ? ' · ' + esc(door) : ''}</span>`;
   }
   let alle = [], bak = [], inBak = false;
-  let sorteer = 'recent'; try { sorteer = localStorage.getItem(SORT) === 'naam' ? 'naam' : 'recent'; } catch(e){}
+  let sorteer = 'recent'; try { const v = localStorage.getItem(SORT); sorteer = v === 'naam' || v === 'status' ? v : 'recent'; } catch(e){}
+  // groeperen per klant (de bedrijfsnaam op de plattegronden), zoals Linear en Notion: kopjes die je dichtklapt (blijft bewaard)
+  let groep = 'geen', dicht = new Set(); try { groep = localStorage.getItem(GROEP) === 'klant' ? 'klant' : 'geen'; dicht = new Set(JSON.parse(localStorage.getItem(DICHT) || '[]')); } catch(e){}
+  const klantVan = r => String(inst(r).bedrijf || '').trim() || naamVan(r);
   let weergave = 'raster'; try { weergave = localStorage.getItem(WEERGAVE) === 'lijst' ? 'lijst' : 'raster'; } catch(e){}
-  $('#sorteer').value = sorteer;
+  $('#sorteer').value = sorteer; $('#groep').value = groep;
   const dagenOver = r => Math.max(0, DAGEN - Math.floor((Date.now() - new Date(r.prullenbak).getTime()) / 864e5));
 
   function kaartHTML(r){
     const parts = (r.data && r.data.parts || []).filter(p => !p.calOnly), locs = parts.reduce((n, p) => n + (p.locations || []).length, 0);
     const href = `bewerken.html?p=${encodeURIComponent(r.id)}`, weg = !!r.prullenbak;
-    const voorbeeld = parts[0] && parts[0].underlay ? `<img src="${parts[0].underlay}" alt="" loading="lazy">` : '<div class="geenbeeld">Nog geen plattegrond</div>';
+    // de onderlegger pas laden als de kaart (bijna) in beeld komt: met honderd projecten blijft de lijst snel
+    const voorbeeld = parts[0] && parts[0].underlay ? (beelden.set(r.id, parts[0].underlay), `<img data-beeld="${esc(r.id)}" alt="">`) : '<div class="geenbeeld">Nog geen plattegrond</div>';
     const adres = (r.adres || '').trim(), info = `${parts.length} gebouwde${parts.length === 1 ? 'el' : 'len'} · ${locs} ophanglocatie${locs === 1 ? '' : 's'}`;
     const titel = weg ? `<span class="pnaam">${esc(naamVan(r))}</span>` : `<a href="${href}" class="pnaam">${esc(naamVan(r))}</a>`;
     const acties = weg
@@ -58,6 +62,10 @@
       <div class="pacties">${acties}</div></article>`;
   }
 
+  const beelden = new Map();
+  const kijker = 'IntersectionObserver' in window ? new IntersectionObserver(l => l.forEach(e => { if (e.isIntersecting) laadBeeld(e.target); }), {rootMargin: '600px 0px'}) : null;
+  function laadBeeld(img){ if (kijker) kijker.unobserve(img); const u = beelden.get(img.dataset.beeld); if (u && !img.src) img.src = u; }
+
   let bezigNaam = false, nogVerversen = false;
   async function lijst(focusId){
     if (bezigNaam){ nogVerversen = true; return; }   // niet midden in het wijzigen van een naam de kaarten vervangen
@@ -67,12 +75,14 @@
     alle = nu.filter(r => !r.prullenbak); bak = nu.filter(r => r.prullenbak && dagenOver(r) > 0).sort((a, b) => b.prullenbak.localeCompare(a.prullenbak));
     if (inBak && !bak.length) inBak = false;
     const actief = document.activeElement, terugFocus = !focusId && actief && actief.closest && actief.closest('.proj') ? [actief.closest('.proj').dataset.id, actief.classList.contains('proj') ? null : actief.dataset.a || (actief.classList.contains('meer') ? 'meer' : null)] : null;
+    beelden.clear(); if (kijker) kijker.disconnect();
     $('#lijst').innerHTML = (inBak ? bak : alle).map(kaartHTML).join('');
+    $('#lijst').querySelectorAll('img[data-beeld]').forEach(i => kijker ? kijker.observe(i) : laadBeeld(i));
     toon();
     if (focusId){ const k = kaart(focusId); if (k){ k.classList.add('nieuw'); k.scrollIntoView({block: 'nearest'}); k.focus({preventScroll: true}); setTimeout(() => k.classList.remove('nieuw'), 1600); } }
     else if (terugFocus){ const k = kaart(terugFocus[0]); if (k){ const el = terugFocus[1] === 'meer' ? k.querySelector('.meer') : terugFocus[1] ? k.querySelector(`[data-a="${terugFocus[1]}"]`) : null; (el || k).focus({preventScroll: true}); } }
   }
-  const kaart = id => [...$('#lijst').children].find(k => k.dataset.id === id);
+  const kaart = id => [...$('#lijst').children].find(k => k.classList.contains('proj') && k.dataset.id === id);
   // zoeken en sorteren zonder de kaarten opnieuw te maken (de voorbeelden zijn grote afbeeldingen)
   function toon(){
     const lijstNu = inBak ? bak : alle, n = lijstNu.length, q = plat($('#zoek').value.trim());
@@ -83,17 +93,31 @@
     $('#kopTekst').textContent = inBak ? 'Prullenbak' : 'Projecten';
     $('#bBak').hidden = inBak || !bak.length; $('#bBak').textContent = `Prullenbak (${bak.length})`;
     $('#bakKop').hidden = !inBak; $('#bTerugLijst').hidden = !inBak;
-    const volgorde = lijstNu.slice();
-    if (sorteer === 'naam') volgorde.sort((a, b) => naamVan(a).localeCompare(naamVan(b), 'nl', {numeric: true, sensitivity: 'base'}));
+    const volgorde = lijstNu.slice(), abc = (a, b) => a.localeCompare(b, 'nl', {numeric: true, sensitivity: 'base'});
+    if (sorteer === 'naam') volgorde.sort((a, b) => abc(naamVan(a), naamVan(b)));
+    if (sorteer === 'status'){ const c = r => Revisie.van(inst(r)).status === 'vastgesteld' ? 1 : 0; volgorde.sort((a, b) => c(a) - c(b)); }   // stabiel: verder laatst gewijzigd
+    const L = $('#lijst'); L.querySelectorAll('.groep').forEach(g => g.remove());
+    const past = r => { const tekst = plat([r.naam, r.adres, inst(r).bedrijf, ...((r.data && r.data.parts) || []).map(p => p.name)].join(' ')); return !q || q.split(/\s+/).every(w => tekst.includes(w)); };
     let zicht = 0;
-    for (const r of volgorde){
+    const groepen = new Map();
+    if (groep === 'klant' && !inBak){
+      for (const r of volgorde){ const naam = klantVan(r), key = plat(naam); if (!groepen.has(key)) groepen.set(key, {naam, l: []}); groepen.get(key).l.push(r); }
+      // volgorde van de klanten: A–Z, of (laatst gewijzigd) de klant met het laatst gewijzigde project bovenaan
+      const gl = [...groepen.entries()]; if (sorteer !== 'recent') gl.sort((a, b) => abc(a[1].naam, b[1].naam));
+      for (const [key, g] of gl){
+        const treffers = g.l.filter(past), open = !!q || !dicht.has(key), concept = g.l.filter(r => Revisie.van(inst(r)).status !== 'vastgesteld').length;
+        const kop = document.createElement('div'); kop.className = 'groep'; kop.dataset.k = key; kop.hidden = !treffers.length;
+        kop.innerHTML = `<button type="button" class="gknop" aria-expanded="${open}"${q ? ' disabled' : ''} title="${q ? 'Tijdens zoeken staan alle klanten open' : open ? 'Dichtklappen (pijltje links)' : 'Openklappen (pijltje rechts)'}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="gnaam">${esc(g.naam)}</span><span class="gaantal">${q ? `${treffers.length} van ${g.l.length}` : g.l.length} project${(q ? g.l.length : g.l.length) === 1 ? '' : 'en'}</span>${concept ? `<span class="gconcept">${concept} concept</span>` : ''}</button>`;
+        L.appendChild(kop);
+        for (const r of g.l){ const k = kaart(r.id); if (!k) continue; const ja = treffers.includes(r); k.hidden = !ja || !open; if (ja) zicht++; L.appendChild(k); }
+      }
+    } else for (const r of volgorde){
       const k = kaart(r.id); if (!k) continue;
-      const tekst = plat([r.naam, r.adres, inst(r).bedrijf, ...((r.data && r.data.parts) || []).map(p => p.name)].join(' '));
-      const ja = !q || q.split(/\s+/).every(w => tekst.includes(w));
-      k.hidden = !ja; if (ja) zicht++;
-      $('#lijst').appendChild(k);
+      const ja = past(r); k.hidden = !ja; if (ja) zicht++;
+      L.appendChild(k);
     }
-    $('#aantal').textContent = q ? `${zicht} van ${n}` : String(n);
+    L.classList.toggle('gegroepeerd', groepen.size > 0);
+    $('#aantal').textContent = (q ? `${zicht} van ${n}` : String(n)) + (groepen.size ? ` · ${groepen.size} klant${groepen.size === 1 ? '' : 'en'}` : '');
     $('#geenTreffers').hidden = !(n && q && !zicht);
     if (n && q && !zicht) $('#geenTekst').textContent = `Geen projecten gevonden voor "${$('#zoek').value.trim()}"${inBak ? ' in de prullenbak' : ''}. Zoeken gaat op naam, adres, bedrijf en gebouwdeel.`;
   }
@@ -101,6 +125,16 @@
   $('#zoek').addEventListener('keydown', e => { if (e.key === 'Escape' && $('#zoek').value){ e.preventDefault(); $('#zoek').value = ''; toon(); } });
   $('#bWis').onclick = () => { $('#zoek').value = ''; toon(); $('#zoek').focus(); };
   $('#sorteer').onchange = e => { sorteer = e.target.value; try { localStorage.setItem(SORT, sorteer); } catch(x){} toon(); };
+  $('#groep').onchange = e => { groep = e.target.value; try { localStorage.setItem(GROEP, groep); } catch(x){} toon(); };
+  function klap(kop, open){
+    const key = kop.dataset.k; if (open === (!dicht.has(key))) return;
+    if (open) dicht.delete(key); else dicht.add(key);
+    try { localStorage.setItem(DICHT, JSON.stringify([...dicht])); } catch(x){}
+    toon(); const b = $('#lijst').querySelector(`.groep[data-k="${CSS.escape(key)}"] .gknop`); if (b) b.focus();
+  }
+  $('#lijst').addEventListener('click', e => { const b = e.target.closest('.gknop'); if (b) klap(b.parentNode, b.getAttribute('aria-expanded') !== 'true'); });
+  // pijltje omlaag in het zoekveld: naar de eerste treffer (zoals Linear)
+  $('#zoek').addEventListener('keydown', e => { if (e.key === 'ArrowDown'){ const x = items()[0]; if (x){ e.preventDefault(); x.focus(); x.scrollIntoView({block: 'nearest'}); } } });
   document.querySelectorAll('#weergave button').forEach(b => b.onclick = () => { weergave = b.dataset.w; try { localStorage.setItem(WEERGAVE, weergave); } catch(x){} toon(); });
   const naarBak = aan => { inBak = aan; $('#zoek').value = ''; lijst().then(() => { const k = $('#lijst .proj'); if (aan && k) k.focus(); else if (!aan) $('#bBak').hidden ? $('#zoek').focus() : $('#bBak').focus(); }); };
   $('#bBak').onclick = () => naarBak(true);
@@ -303,17 +337,38 @@
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z'){ if (menu) sluitMenu(false); e.preventDefault(); ongedaan(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === '/' && !$('#lijstKop').hidden){ e.preventDefault(); $('#zoek').focus(); $('#zoek').select(); return; }
-    if (!k || menu) return;
-    const zicht = [...$('#lijst').children].filter(x => !x.hidden), i = zicht.indexOf(k);
-    if (/^Arrow(Right|Down|Left|Up)$/.test(e.key)){
-      const kol = weergave === 'lijst' ? 1 : Math.max(1, Math.round($('#lijst').clientWidth / k.offsetWidth));
-      const d = {ArrowRight: 1, ArrowLeft: -1, ArrowDown: kol, ArrowUp: -kol}[e.key], n = zicht[i + d];
+    const kop = a && a.classList && a.classList.contains('gknop') && !menu ? a : null;
+    if ((!k && !kop) || menu) return;
+    if (/^(Arrow(Right|Down|Left|Up)|Home|End|PageUp|PageDown)$/.test(e.key)){
+      // een klantkopje: links dichtklappen, rechts openklappen (zoals een boom)
+      if (kop && !kop.disabled && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (kop.getAttribute('aria-expanded') === 'true') === (e.key === 'ArrowLeft')){ e.preventDefault(); klap(kop.parentNode, e.key === 'ArrowRight'); return; }
+      const n = volgende(k || kop, e.key);
       if (n){ e.preventDefault(); n.focus(); n.scrollIntoView({block: 'nearest'}); } return; }
+    if (!k) return;
     if (e.key === 'Enter'){ e.preventDefault(); const l = k.querySelector('a.pnaam'); if (l) l.click(); return; }
     if (inBak){ if (e.key === 'Delete'){ e.preventDefault(); actie(k.dataset.id, 'definitief'); } return; }
     if (e.key === 'F2'){ e.preventDefault(); actie(k.dataset.id, 'naam'); }
     else if (e.key === 'Delete' || e.key === 'Backspace'){ e.preventDefault(); actie(k.dataset.id, 'weg'); }
   });
+
+  // wat met pijltjes te kiezen is: zichtbare kaarten en klantkopjes, in volgorde op het scherm
+  const items = () => [...$('#lijst').querySelectorAll('.proj, .gknop:not(:disabled)')].filter(x => x.offsetParent !== null);
+  function volgende(nu, toets){
+    const l = items(), i = l.indexOf(nu); if (!l.length) return null;
+    if (toets === 'Home') return l[0]; if (toets === 'End') return l[l.length - 1];
+    if (toets === 'ArrowRight') return l[i + 1]; if (toets === 'ArrowLeft') return l[i - 1];
+    // vanaf een klantkopje: omlaag het eerste project eronder, omhoog het laatste van de klant erboven
+    if (nu.classList.contains('gknop') && (toets === 'ArrowDown' || toets === 'ArrowUp')) return l[i + (toets === 'ArrowDown' ? 1 : -1)];
+    // omhoog en omlaag: de dichtstbijzijnde in de rij erboven of eronder (ook over een klantkopje heen); PageUp/Down: een scherm verder
+    const r = nu.getBoundingClientRect(), cx = (r.left + r.right) / 2, neer = toets === 'ArrowDown' || toets === 'PageDown';
+    const ver = toets.startsWith('Page') ? Math.max(200, innerHeight - 160) : 0;
+    let best = null, bs = Infinity;
+    for (const x of l){ if (x === nu) continue; const q = x.getBoundingClientRect();
+      if (neer ? q.top < r.bottom - 2 : q.bottom > r.top + 2) continue;
+      const dy = Math.abs((neer ? q.top - r.bottom : r.top - q.bottom) - ver), dx = Math.max(0, q.left - cx, cx - q.right);
+      const sc = Math.round(dy / 8) * 100000 + dx; if (sc < bs){ bs = sc; best = x; } }
+    return best || (toets.startsWith('Page') ? (neer ? l[l.length - 1] : l[0]) : null);
+  }
 
   // andere tabbladen: een ander startscherm of een tekentafel bewaarde, verwijderde of zette iets terug: lijst verversen
   let ververs = null;

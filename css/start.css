@@ -124,3 +124,17 @@ dialog::backdrop{background:rgba(20,26,34,.45)}
 .alslijst .pinfo,.alslijst .ptitel,.alslijst .ptitel h3{min-width:0}.alslijst .ptitel h3 .pnaam{display:block;overflow:hidden;text-overflow:ellipsis}.alslijst .pstatus{overflow-wrap:anywhere}
 @media (max-width:900px){.alslijst .pinfo{grid-template-columns:minmax(0,1fr)}.alslijst .pstatus,.alslijst .pstatus .s,.alslijst .pmeta{white-space:normal}.alslijst .pstatus,.alslijst .padres,.alslijst .pmeta{grid-column:1;grid-row:auto}}
 @media (max-width:700px){.alslijst .proj{grid-template-columns:48px minmax(0,1fr)}.alslijst .pacties{grid-column:1/3;flex-wrap:wrap}.seg button span{display:none}}
+/* per klant gegroepeerd (zoals Linear en Notion): kopje over de hele breedte, dichtklappen */
+.lijst .groep{grid-column:1/-1;margin:10px 0 -6px}
+.lijst .groep:first-child{margin-top:0}
+.gknop{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:6px 10px;border-radius:12px;text-align:left;font-weight:800;font-size:16px;color:var(--ink);border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}
+.gknop:hover:not(:disabled){background:var(--zand)}
+.gknop:disabled{cursor:default;opacity:1}
+.gknop:focus{outline:none}.gknop:focus-visible{box-shadow:inset 0 0 0 3px var(--accent)}
+.gknop svg{flex:none;color:var(--soft);transition:transform .15s}
+.gknop[aria-expanded=true] svg{transform:rotate(90deg)}
+.gknop .gnaam{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gknop .gaantal{color:var(--soft);font-size:13.5px;font-weight:700;white-space:nowrap}
+.gknop .gconcept{margin-left:auto;font-size:12.5px;font-weight:800;color:var(--accent-ink);background:var(--zand);border-radius:999px;padding:3px 10px;white-space:nowrap}
+.lijst.alslijst .groep{margin:8px 0 -2px}
+.pbeeld img:not([src]){visibility:hidden}
