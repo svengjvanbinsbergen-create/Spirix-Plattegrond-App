@@ -18,11 +18,11 @@ const STATUS = (() => {
   // de vingerafdruk van wat er nu staat als uitgangspunt nemen (alleen in het geheugen; bewaard wordt pas bij een wijziging).
   // Elke schrijfactie (startscherm, ander tabblad, bestand) controleert de vingerafdruk al bij het bewaren.
   function meet(){
-    // eerst: klopt wat er is geladen (zoals het in de opslag staat, vóór wat de tekentafel zelf aanvult) met de opgeslagen
+    // eerst: klopt wat er is geladen (zoals het in de opslag staat, vóór wat laden.js en de tekentafel zelf aanvullen) met de opgeslagen
     // vingerafdruk? Zo niet: concept. Pas daarna aanvullen en de vingerafdruk opnieuw berekenen.
     const r0 = S().revisie;
     if (r0 && typeof r0 === 'object' && r0.status === 'vastgesteld'){
-      let geladen = null; try { geladen = JSON.parse(document.getElementById('plan-data').textContent); } catch(e){}
+      let geladen = null; try { geladen = JSON.parse(window.PLAN_OPSLAG || document.getElementById('plan-data').textContent); } catch(e){}
       if (geladen && geladen.settings){ geladen.settings.revisie = JSON.parse(JSON.stringify(r0)); if (Revisie.controleer(geladen)){ S().revisie = geladen.settings.revisie; bijPiek(); return; } }
     }
     try { const T = S(); if (!T.texts && typeof DEFAULT_TEXTS !== 'undefined') T.texts = JSON.parse(JSON.stringify(DEFAULT_TEXTS)); if (typeof BLAD !== 'undefined'){ BLAD.sjabloon(false); BLAD.sjabloon(true); } } catch(e){}   // eslint-disable-line no-undef

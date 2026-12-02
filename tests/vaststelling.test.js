@@ -73,6 +73,32 @@ async function open(ctx, basis, id, pfouten){
       ok(await pil(e) === 'Vastgesteld v3' && (await lees(e, 'v6')).data.settings.revisie.status === 'vastgesteld', 'afdrukvoorbeeld, brandweerbladen, indeling aan/uit, selecteren: blijft Vastgesteld v3');
       await e.close(); }
 
+    console.log('== aanvullen bij het openen maakt nooit concept (lege of rare velden)');
+    { const ids = await st.evaluate(async () => {
+        const maak = async (id, naam, pas) => { const d = nieuwDeel({ id: 'd' + id, name: 'Hal', w: 400, h: 300 }); d.locations = [{ id: 'o1', name: 'K', x: 50, y: 50, rot: 0, lab: 'onder' }];
+          const data = leegProjectData('', ''); data.parts = [d]; pas(data, d); Revisie.kies(data, { vast: true, datum: '2026-11-15', versie: 3, door: 'Dir' });
+          await Opslag.bewaar({ id, schema: 2, naam, adres: '', gemaakt: new Date().toISOString(), data }); return id; };
+        return [
+          await maak('e1', 'Gemeente X', () => {}),                                                      // geen bedrijfsnaam
+          await maak('e2', 'Spaties', s => { s.settings.bedrijf = '   '; s.settings.adres = null; }),   // alleen spaties, adres null
+          await maak('e3', 'Zonder teksten', s => { delete s.settings.texts; delete s.settings.blad; delete s.settings.bladCal; }),
+          await maak('e4', 'Kaal deel', (s, d) => { d.symbols = []; d.locations = []; delete d.walls; delete d.rev; s.settings.bedrijf = ''; }),
+          await maak('e5', '', s => { for (const k of Object.keys(s.settings)) delete s.settings[k]; }),   // geen naam, lege instellingen
+        ]; });
+      for (const id of ids){
+        const e = await open(ctx, basis, id, pfouten);
+        const p1 = await pil(e), toast = await e.evaluate(() => /Dit plan was vastgesteld/.test(document.body.innerText));
+        await e.evaluate(() => { markDirty(); return Bewaren.nu(); }); await e.waitForTimeout(100);
+        const r = await lees(e, id); await e.close();
+        const e2 = await open(ctx, basis, id, pfouten); const p2 = await pil(e2); await e2.close();
+        ok(p1 === 'Vastgesteld v3' && !toast && r.data.settings.revisie.status === 'vastgesteld' && r.data.settings.revisie.versie === 3 && p2 === 'Vastgesteld v3',
+          `${id}: openen, bewaren en opnieuw openen blijft Vastgesteld v3`, { p1, p2, toast, rev: r.data.settings.revisie });
+      }
+      await st.reload(); await st.waitForTimeout(300);
+      const kaarten = await st.evaluate(ids => ids.map(id => document.querySelector(`.proj[data-id="${id}"] .pstatus`).textContent), ids);
+      ok(kaarten.every(k => /^Vastgesteld versie 3/.test(k.replace(/\s+/g, ' ').trim())), 'startscherm: alle vijf nog Vastgesteld versie 3', kaarten);
+    }
+
     console.log('== bewerkt buiten deze versie (bijv. in de vorige versie van de app)');
     { await st.evaluate(() => new Promise(res => { const r = indexedDB.open('spirix-plattegrond', 1); r.onsuccess = () => { const t = r.result.transaction('projecten', 'readwrite'), s = t.objectStore('projecten'), g = s.get('v6');
         g.onsuccess = () => { const x = g.result; x.data.parts[0].symbols.push({ id: 'buiten', t: 'brandblusser', x: 50, y: 50 }); s.put(x); }; t.oncomplete = () => { r.result.close(); res(); }; }; }));
