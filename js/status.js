@@ -18,6 +18,13 @@ const STATUS = (() => {
   // de vingerafdruk van wat er nu staat als uitgangspunt nemen (alleen in het geheugen; bewaard wordt pas bij een wijziging).
   // Elke schrijfactie (startscherm, ander tabblad, bestand) controleert de vingerafdruk al bij het bewaren.
   function meet(){
+    // eerst: klopt wat er is geladen (zoals het in de opslag staat, vóór wat laden.js en de tekentafel zelf aanvullen) met de opgeslagen
+    // vingerafdruk? Zo niet: concept. Pas daarna aanvullen en de vingerafdruk opnieuw berekenen.
+    const r0 = S().revisie;
+    if (r0 && typeof r0 === 'object' && r0.status === 'vastgesteld'){
+      let geladen = null; try { geladen = JSON.parse(window.PLAN_OPSLAG || document.getElementById('plan-data').textContent); } catch(e){}
+      if (geladen && geladen.settings){ geladen.settings.revisie = JSON.parse(JSON.stringify(r0)); if (Revisie.controleer(geladen)){ S().revisie = geladen.settings.revisie; bijPiek(); return; } }
+    }
     try { const T = S(); if (!T.texts && typeof DEFAULT_TEXTS !== 'undefined') T.texts = JSON.parse(JSON.stringify(DEFAULT_TEXTS)); if (typeof BLAD !== 'undefined'){ BLAD.sjabloon(false); BLAD.sjabloon(true); } } catch(e){}   // eslint-disable-line no-undef
     const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld') r.hash = Revisie.hash(DATA);
     bijPiek();
@@ -31,8 +38,8 @@ const STATUS = (() => {
     b.classList.toggle('vast', vast);
     // op een smal scherm (tablet) alleen het bolletje en het versienummer, zodat de tabbladen van de gebouwdelen ruimte houden
     b.classList.toggle('mv', !!v.versie);
-    b.innerHTML = `<span class="stip" aria-hidden="true"></span><span class="stw" data-k="${vast ? 'Vastg.' : 'Concept'}">${vast ? 'Vastgesteld' : 'Concept'}</span>${v.versie ? ` <small>v${esc(v.versie)}</small>` : ''}`;
-    b.title = (vast ? `Vastgesteld${v.datum ? ' op ' + Revisie.dag(v.datum) : ''}${S().vastgesteld ? ' door ' + S().vastgesteld : ''}, versie ${v.versie}. Wijzig je het plan, dan wordt het weer concept.` : `Concept${v.versie ? ', versie ' + v.versie + ' in bewerking' : ''}. Klaar? Stel het plan vast.`) + ' Klik om de status te veranderen.';
+    b.innerHTML = `<span class="stip" aria-hidden="true"></span><span class="stw" data-k="${vast ? 'Vastg.' : 'Concept'}">${vast ? 'Vastgesteld' : 'Concept'}</span>${vast && v.oud ? '<span class="sto"> (overgenomen)</span>' : ''}${v.versie ? ` <small>v${esc(v.versie)}</small>` : ''}`;
+    b.title = vast && v.oud ? Revisie.overgenomenUitleg(S()) + ' Klik om de status te veranderen.' : (vast ? `Vastgesteld${v.datum ? ' op ' + Revisie.dag(v.datum) : ''}${S().vastgesteld ? ' door ' + S().vastgesteld : ''}, versie ${v.versie}. Wijzig je het plan, dan wordt het weer concept.` : `Concept${v.versie ? ', versie ' + v.versie + ' in bewerking' : ''}. Klaar? Stel het plan vast.`) + ' Klik om de status te veranderen.';
     b.setAttribute('aria-label', 'Status van het plan: ' + Revisie.label(S()) + '. Status veranderen');
   }
 

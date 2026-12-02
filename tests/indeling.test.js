@@ -65,11 +65,12 @@ async function scenario(br, basis, W, H, shots){
   async function sleep(van, naar, opt = {}){
     await pg.mouse.move(van[0], van[1]); await pg.mouse.down();
     if (opt.alt) await pg.keyboard.down('Alt');
+    if (opt.shift) await pg.keyboard.down('Shift');
     await pg.mouse.move((van[0] + naar[0]) / 2, (van[1] + naar[1]) / 2, { steps: 3 }); await pg.mouse.move(naar[0], naar[1], { steps: 3 });
     const tijdens = await pg.evaluate(() => ({ v: document.querySelectorAll('#pvPages .bw-gids .gl-v').length, h: document.querySelectorAll('#pvPages .bw-gids .gl-h').length,
       maten: [...document.querySelectorAll('#pvPages .bw-gids .gm-lbl')].map(e => e.textContent) }));
     if (opt.shot) await shot(opt.shot);
-    await pg.mouse.up(); if (opt.alt) await pg.keyboard.up('Alt');
+    await pg.mouse.up(); if (opt.alt) await pg.keyboard.up('Alt'); if (opt.shift) await pg.keyboard.up('Shift');
     return tijdens;
   }
   const midden = async b => scherm(b.x + b.w / 2, b.y + b.h / 2);
@@ -93,7 +94,7 @@ async function scenario(br, basis, W, H, shots){
   let b = await blok('noord');
   ok(dicht(b.x + b.w / 2, W0 / 2), 'slepen naar het midden van het blad kleeft precies op het midden', b);
   ok(t.v >= 1, 'tijdens slepen: roze hulplijn waaraan het blok kleeft', t);
-  ok(t.maten.length >= 2 && t.maten.every(m => /^\d+(,\d+)? mm$/.test(m)), 'tijdens slepen: maten in mm tot het naaste blok of de rand', t.maten);
+  ok(t.maten.length >= 2 && t.maten.every(m => /^(= )?\d+(,\d+)? mm$/.test(m)), 'tijdens slepen: maten in mm tot het naaste blok of de rand', t.maten);
   ok(await undo() === u0 + 1 && await pg.evaluate(() => !document.querySelector('#pvPages .bw-gids .gl')), 'slepen is één stap in Ongedaan maken; hulplijnen weg na loslaten');
 
   // marge van 8 mm
@@ -102,6 +103,7 @@ async function scenario(br, basis, W, H, shots){
   // Alt = niet kleven
   p = await midden(b); await sleep(p, await scherm(8 + b.w / 2 + 1.3, b.y + b.h / 2), { alt: true });
   b = await blok('noord'); ok(!dicht(b.x, 8, 0.2), 'met Alt kleeft het niet', b);
+  ok(Math.round(b.x * 10) !== Math.round(b.x) * 10, 'met Alt: stappen van 0,1 mm (fijn verschuiven)', b);
 
   // blijft op het blad: ver naar links, boven, rechts en onder slepen
   p = await midden(b); await sleep(p, [p[0] - 2000, p[1] - 2000]);
@@ -157,6 +159,9 @@ async function scenario(br, basis, W, H, shots){
   await pg.keyboard.press('ArrowRight'); await pg.keyboard.press('ArrowRight'); await pg.keyboard.press('Shift+ArrowDown'); await pg.keyboard.press('ArrowUp');
   b = await blok('noord');
   ok(b.x === 102 && b.y === 109, 'pijltjes: 1 mm per tik, met Shift 10 mm', b);
+  { const u1 = pg.url(); await pg.keyboard.press('Alt+ArrowLeft'); await pg.keyboard.press('Alt+ArrowLeft'); await pg.keyboard.press('Alt+ArrowUp'); const q = await blok('noord');
+    ok(dicht(q.x, 101.8, 0.001) && dicht(q.y, 108.9, 0.001) && pg.url() === u1, 'Alt+pijltje: 0,1 mm (en de browser gaat niet terug)', q);
+    await pg.keyboard.press('Alt+ArrowRight'); await pg.keyboard.press('Alt+ArrowRight'); await pg.keyboard.press('Alt+ArrowDown'); }
   ok(await undo() === u0 + 1, 'een reeks pijltjestikken is één stap in Ongedaan maken', { u: await undo(), u0 });
   ok(await pg.evaluate(() => document.getElementById('bwX').value === '102' && document.getElementById('bwY').value === '109'), 'de velden X en Y in het paneel lopen mee');
   await shot('pijltjes');
@@ -230,6 +235,46 @@ async function scenario(br, basis, W, H, shots){
   await pg.evaluate(() => { const o = JSON.parse(snapshot()); delete o.s.blad; o.p[0].symbols = []; undoStack.push(JSON.stringify(o)); });
   await pg.evaluate(() => document.activeElement.blur()); await pg.keyboard.press('Control+z'); await pg.waitForTimeout(150);
   ok(JSON.stringify(await T()) === ids0 && await pg.evaluate(() => P().symbols.length === 0 && document.getElementById('printView').hidden), 'Ctrl+Z van een tekenstap van vóór het blad: tekening terug, indeling van het blad blijft staan');
+  // gelijke tussenruimte (zoals Canva): drie blokken in een rij
+  await pg.evaluate(() => { openPrint('part'); }); await pg.waitForSelector('#pvPages .pv-wrap');
+  if (!(await pg.evaluate(() => BLAD.bewerken))) await pg.click('#bwKnop');
+  await pg.evaluate(() => { const T = BLAD.sjabloon(false), zet = (b, x, y, w, h) => Object.assign(b, { x, y, w, h });
+    const m = T.blokken.find(x => x.type === 'mini'), r = T.blokken.find(x => x.type === 'regel' && x.tekst === '{deel}'), n = T.blokken.find(x => x.type === 'noord');
+    T.blokken = [zet(m, 20, 100, 30, 20), zet(r, 80, 100, 30, 20), zet(n, 150, 160, 20, 20)]; BLAD.zoom.actie('fit'); });
+  await pg.waitForTimeout(80);
+  n = await blok('noord'); p = await midden(n); await pg.mouse.click(p[0], p[1]);
+  t = await sleep(p, await scherm(141.2 + 10, 110), { shot: 'gelijke-ruimte' });
+  const gelijk = () => pg.evaluate(() => [...document.querySelectorAll('#pvPages .bw-gids .gm-lbl.gm-gelijk')].map(e => e.textContent));
+  b = await blok('noord');
+  ok(b.x === 140 && b.y === 100, 'rechts naast twee blokken: kleeft op dezelfde tussenruimte (30 mm)', b);
+  ok(t.maten.filter(m => m === '= 30 mm').length === 2, 'tijdens slepen: twee maatlabels "= 30 mm"', t.maten);
+  // gelijke tussenruimte houdt vast: over een stuk van minstens 4 schermpixels aan weerszijden blijft hij op 140 mm staan
+  { p = await midden(b); const f0 = (await scherm(0, 0))[2], c0 = await scherm(150, 110); await pg.mouse.move(p[0], p[1]); await pg.mouse.down(); const xs = [];
+    for (const i of [0, 1, 2, 3, 4, 3, 2, 1, 0, -1, -2, -3, -4]){ await pg.mouse.move(c0[0] + i, c0[1]); xs.push((await blok('noord')).x); }
+    await pg.mouse.up();
+    ok(xs.every(x => x === 140), 'gelijke tussenruimte blijft staan als je ±4 schermpixels doorschuift', { xs, f0 }); b = await blok('noord'); }
+  p = await midden(b); t = await sleep(p, await scherm(55.8 + 10, 110));
+  b = await blok('noord'); ok(b.x === 55 && t.maten.filter(m => m === '= 5 mm').length === 2, 'tussen twee blokken: precies in het midden, "= 5 mm" aan beide kanten', { b, m: t.maten });
+  ok((await gelijk()).length === 0, 'na loslaten zijn de labels weg');
+  // even groot als een ander blok: dat blok licht op; een greep kleeft aan dezelfde breedte
+  p = await midden(await blok('noord')); await pg.mouse.move(p[0], p[1]); await pg.mouse.down(); await pg.mouse.move(p[0] + 5, p[1] + 40, { steps: 3 });
+  const gz = await pg.evaluate(() => [...document.querySelectorAll('#pvPages .bw-gids .gz')].map(e => e.title));
+  await pg.mouse.up();
+  ok(gz.length === 2 && gz.every(x => /zelfde hoogte/.test(x)), 'blokken met dezelfde hoogte lichten op tijdens slepen', gz);
+  await pg.evaluate(() => { const b = BLAD.sjabloon(false).blokken.find(x => x.type === 'noord'); Object.assign(b, { x: 150, y: 200, w: 20, h: 60 }); BLAD.zoom.actie('fit'); });
+  await pg.waitForTimeout(50); p = await midden(await blok('noord')); await pg.mouse.click(p[0], p[1]);
+  let el2 = await pg.locator('#pvPages .bb.sel .bg-grip[data-g="e"]').boundingBox(), s3 = (await scherm(0, 0))[2];
+  t = await sleep([el2.x + el2.width / 2, el2.y + el2.height / 2], [el2.x + el2.width / 2 + 10.9 * s3, el2.y + el2.height / 2]);
+  b = await blok('noord'); ok(b.w === 30 && b.x === 150, 'greep rechts: kleeft aan de breedte van een ander blok (30 mm)', b);
+  // hoek met Shift: verhouding blijft (30 × 20 → 45 × 30), de tegenoverliggende hoek blijft staan
+  await pg.evaluate(() => { const b = BLAD.sjabloon(false).blokken.find(x => x.type === 'noord'); Object.assign(b, { x: 150, y: 200, w: 30, h: 20 }); BLAD.zoom.actie('fit'); });
+  await pg.waitForTimeout(50); p = await midden(await blok('noord')); await pg.mouse.click(p[0], p[1]);
+  el2 = await pg.locator('#pvPages .bb.sel .bg-grip[data-g="se"]').boundingBox();
+  await sleep([el2.x + el2.width / 2, el2.y + el2.height / 2], [el2.x + el2.width / 2 + 15 * s3, el2.y + el2.height / 2 + 3 * s3], { shift: true, shot: 'verhouding' });
+  b = await blok('noord'); ok(dicht(b.w / b.h, 1.5, 0.02) && dicht(b.w, 45, 0.6) && b.x === 150 && b.y === 200, 'Shift + hoek: verhouding blijft, grootste beweging telt', b);
+  el2 = await pg.locator('#pvPages .bb.sel .bg-grip[data-g="nw"]').boundingBox();
+  await sleep([el2.x + el2.width / 2, el2.y + el2.height / 2], [el2.x - 3000, el2.y - 3000], { shift: true });
+  const b2 = await blok('noord'); ok(dicht(b2.w / b2.h, 1.5, 0.02) && b2.x >= 0 && b2.y >= 0 && dicht(b2.x + b2.w, b.x + b.w) && dicht(b2.y + b2.h, b.y + b.h), 'Shift + hoek voorbij de rand: blijft op het blad, in verhouding', b2);
   ok(pagefouten.length === 0, 'geen fouten in de pagina', pagefouten);
   await ctx.close();
 }

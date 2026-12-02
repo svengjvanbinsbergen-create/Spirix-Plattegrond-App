@@ -39,13 +39,14 @@
     <button class="btn bak" id="bBak" type="button" hidden>Prullenbak (0)</button>
     <span class="ruimte"></span>
     <label class="zoek"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><input id="zoek" type="search" placeholder="Zoeken op naam, adres of gebouwdeel" aria-label="Projecten zoeken" autocomplete="off"><kbd title="Druk / om te zoeken">/</kbd></label>
-    <label class="sorteer"><span>Sorteren</span><select id="sorteer" aria-label="Sorteren"><option value="recent">Laatst gewijzigd</option><option value="naam">Naam (A–Z)</option></select></label>
+    <label class="sorteer"><span>Sorteren</span><select id="sorteer" aria-label="Sorteren"><option value="recent">Laatst gewijzigd</option><option value="naam">Naam (A–Z)</option><option value="status">Status (concept eerst)</option></select></label>
+    <label class="sorteer"><span>Groeperen</span><select id="groep" aria-label="Groeperen"><option value="geen">Niet</option><option value="klant">Per klant</option></select></label>
     <div class="seg" id="weergave" role="group" aria-label="Weergave"><button type="button" data-w="raster" aria-pressed="true" title="Als kaarten"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Kaarten</span></button><button type="button" data-w="lijst" aria-pressed="false" title="Als lijst (meer projecten in beeld)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Lijst</span></button></div>
   </div>
   <div class="bakkop hint" id="bakKop" hidden><span>Projecten in de prullenbak worden na 30 dagen definitief verwijderd. Zet een project terug om het weer te openen.</span><button class="btn gevaar" id="bLeegmaken" type="button">Prullenbak leegmaken</button></div>
   <div id="lijst" class="lijst"></div>
   <div id="geenTreffers" class="leeg zacht" hidden><p id="geenTekst"></p><button class="btn" id="bWis" type="button">Zoekterm wissen</button></div>
-  <p class="s sneltoets" id="sneltoets" hidden>Sneltoetsen: <kbd>/</kbd> zoeken · <kbd>Ctrl</kbd>+<kbd>Z</kbd> ongedaan maken · een kaart gekozen (klik op een lege plek van de kaart, of pijltjes): <kbd>F2</kbd> naam wijzigen, <kbd>Delete</kbd> naar de prullenbak, <kbd>Enter</kbd> openen</p>
+  <p class="s sneltoets" id="sneltoets" hidden>Sneltoetsen: <kbd>/</kbd> zoeken · <kbd>Ctrl</kbd>+<kbd>Z</kbd> ongedaan maken · <kbd>↓</kbd> in het zoekveld naar de eerste treffer · <kbd>Home</kbd>/<kbd>End</kbd> eerste of laatste · per klant: <kbd>←</kbd>/<kbd>→</kbd> op een kopje klapt dicht of open · een kaart gekozen (klik op een lege plek van de kaart, of pijltjes): <kbd>F2</kbd> naam wijzigen, <kbd>Delete</kbd> naar de prullenbak, <kbd>Enter</kbd> openen</p>
 </main>
 
 <!-- nieuw project -->

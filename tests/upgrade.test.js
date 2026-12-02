@@ -115,12 +115,13 @@ async function bladen(pg){
     ok(await pg.evaluate(() => typeof Revisie !== 'undefined'), 'B is deze versie');
     const kaart = id => pg.evaluate(id => { const k = document.querySelector(`.proj[data-id="${id}"]`); return k ? { naam: k.querySelector('.pnaam').textContent.trim(), status: k.querySelector('.pstatus').textContent.replace(/\s+/g, ' ').trim() } : null; }, id);
     const k = {}; for (const id of IDS) k[id] = await kaart(id);
-    ok(/^Vastgesteld versie 1 · 15 oktober 2026 · QHSE-manager J\. de Boer$/.test(k.p1.status), 'p1 ("vastgesteld door" + revisiedata): Vastgesteld, versie 1, op de laatste revisiedatum', k.p1);
+    ok(/^Vastgesteld \(overgenomen\) versie 1 · 15 oktober 2026 · QHSE-manager J\. de Boer$/.test(k.p1.status), 'p1 ("vastgesteld door" + revisiedata): Vastgesteld, versie 1, op de laatste revisiedatum', k.p1);
     ok(/^Concept/.test(k.p2.status), 'p2 (geen "vastgesteld door"): Concept in de app', k.p2);
-    ok(/^Vastgesteld versie 1 · Directie$/.test(k.p3.status), 'p3 (geen revisiedatum): Vastgesteld, versie 1, zonder datum', k.p3);
-    ok(/^Vastgesteld versie 1 · 20 november 2026 · Brandweer-adviseur$/.test(k.p4.status), 'p4: Vastgesteld, versie 1, 20 november 2026', k.p4);
-    ok(/^Vastgesteld versie 1 · 2 maart 2026 · Directie$/.test(k.p5.status), 'p5 (spaties om de naam): Vastgesteld, op de kaart zonder spaties', k.p5);
-    ok(/^Vastgesteld versie 1 · 10 november 2026 · QHSE$/.test(k.p6.status), 'p6: een revisiedatum in de toekomst (2031) telt niet als datum van vaststellen', k.p6);
+    ok(/^Vastgesteld \(overgenomen\) versie 1 · Directie$/.test(k.p3.status), 'p3 (geen revisiedatum): Vastgesteld, versie 1, zonder datum', k.p3);
+    ok(/^Vastgesteld \(overgenomen\) versie 1 · 20 november 2026 · Brandweer-adviseur$/.test(k.p4.status), 'p4: Vastgesteld, versie 1, 20 november 2026', k.p4);
+    ok(/^Vastgesteld \(overgenomen\) versie 1 · 2 maart 2026 · Directie$/.test(k.p5.status), 'p5 (spaties om de naam): Vastgesteld, op de kaart zonder spaties', k.p5);
+    ok(/^Vastgesteld \(overgenomen\) versie 1 · 10 november 2026 · QHSE$/.test(k.p6.status), 'p6: een revisiedatum in de toekomst (2031) telt niet als datum van vaststellen', k.p6);
+    ok(await pg.evaluate(() => /Overgenomen uit de vorige versie.*vastgesteld door QHSE-manager J\. de Boer/.test(document.querySelector('.proj[data-id="p1"] .pstatus .badge').title)), 'kaart: uitleg waar "vastgesteld" vandaan komt (tooltip)');
     const namenB = Object.fromEntries(IDS.map(id => [id, k[id].naam]));
     ok(/ · Vastgesteld:   Directie  $/.test(fA.p5.part[0].split(' | ').find(x => /Vastgesteld/.test(x)) || ''), 'A drukte de spaties letterlijk af', fA.p5.part[0]);
     ok(IDS.every(id => Object.values(namenA).includes(namenB[id])) && namenB.p4 === 'Frico Leeuwarden', 'projectnamen zoals A ze op het startscherm liet zien', { namenA, namenB });
@@ -131,7 +132,7 @@ async function bladen(pg){
     for (const id of IDS){
       const e = await openEd(ctx, B, id, pfouten);
       const pil = await e.evaluate(() => document.getElementById('statusKnop').textContent.replace(/\s+/g, ' ').trim());
-      ok(id === 'p2' ? pil === 'Concept' : pil === 'Vastgesteld v1', `${id}: label in de tekentafel "${pil}"`);
+      ok(id === 'p2' ? pil === 'Concept' : pil === 'Vastgesteld (overgenomen) v1', `${id}: label in de tekentafel "${pil}"`);
       fB[id] = await bladen(e);
       ok(JSON.stringify(fB[id]) === JSON.stringify(fA[id]), `${id}: elk blad (${fA[id].part.length} ontruiming, ${fA[id].cal.length} brandweer) drukt precies dezelfde tekstregels af als in A`, { A: fA[id], B: fB[id] });
       await e.evaluate(() => openPrint('part')); await e.waitForTimeout(250);
@@ -146,6 +147,17 @@ async function bladen(pg){
       ok(r.data.settings.revisie.status === (id === 'p2' ? 'concept' : 'vastgesteld') && !(r.data.settings.revisie.versie > 1), `${id}: alleen kijken verandert de status niet (ook na bewaren)`, r.data.settings.revisie);
       await e.close();
     }
+    // de eerste echte keer bewaren (hier: wijziging en ongedaan maken) legt de vingerafdruk vast; het blijft "overgenomen"
+    { const e = await openEd(ctx, B, 'p3', pfouten);
+      const ruw = () => e.evaluate(() => new Promise(res => { const r = indexedDB.open('spirix-plattegrond', 1); r.onsuccess = () => { const g = r.result.transaction('projecten').objectStore('projecten').get('p3'); g.onsuccess = () => { r.result.close(); res(g.result.data.settings.revisie || null); }; }; }));
+      ok(!(await ruw()), 'p3 alleen geopend: nog niets geschreven (geen status in de opslag)');
+      await e.evaluate(() => { pushUndo(); P().name = 'Werkplaats X'; markDirty(); render(); }); await e.waitForTimeout(100);
+      await e.evaluate(() => undo()); await e.waitForTimeout(150);
+      await e.evaluate(() => Bewaren.nu()); await e.waitForTimeout(150);
+      const r = await ruw();
+      ok(r && r.status === 'vastgesteld' && r.oud && !!r.hash, 'p3 na bewaren: vingerafdruk opgeslagen, nog steeds Vastgesteld (overgenomen)', r);
+      ok(await e.evaluate(() => document.getElementById('statusKnop').title.startsWith('Overgenomen uit de vorige versie')), 'tekentafel: tooltip legt "overgenomen" uit');
+      await e.close(); }
     // na bewaren door B: nog steeds dezelfde bladen
     for (const id of IDS){ const e = await openEd(ctx, B, id, pfouten); const f = await bladen(e); ok(JSON.stringify(f) === JSON.stringify(fA[id]), `${id}: na bewaren in B nog steeds dezelfde bladen als in A`, { A: fA[id], B: f }); await e.close(); }
 
