@@ -1,6 +1,6 @@
 "use strict";
 /* Spirix Plattegrond · status van het plan in de tekentafel: concept of vastgesteld (datum, versie, door wie).
-   Eén bron met het startscherm en de voettekst op het blad: DATA.settings.revisie {status, versie, datum, t} en
+   Eén bron met het startscherm en de voettekst op het blad: DATA.settings.revisie {status, versie, datum, laatste, oud, t} en
    DATA.settings.vastgesteld (door wie). Draait na editor.js, blad.js en navigatie.js.
    - Bovenaan staat de status als knop; die opent een venster om hem te veranderen (een stap in Ongedaan maken).
    - Wijzig je een vastgesteld plan (tekening, teksten of indeling van het blad), dan wordt het vanzelf weer concept, met het
@@ -10,8 +10,9 @@ const STATUS = (() => {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const S = () => DATA.settings;
-  // de inhoud van het plan zonder de status zelf (vastgesteld door, revisie)
-  const inhoud = () => { const o = JSON.parse(snapshot()); delete o.s.revisie; delete o.s.vastgesteld; return JSON.stringify(o); };
+  // de inhoud van het plan zonder de status zelf. "Vastgesteld door" hoort er wél bij: een andere naam onder een vastgesteld
+  // plan is een wijziging (weer concept, volgende versie), net als elke andere
+  const inhoud = () => { const o = JSON.parse(snapshot()); delete o.s.revisie; return JSON.stringify(o); };
   let basis = null, herstel = false, timer = null;
   const meet = () => { basis = Revisie.van(S()).status === 'vastgesteld' ? inhoud() : null; };
 
@@ -21,7 +22,9 @@ const STATUS = (() => {
       const brand = document.querySelector('header .brand'); (brand || document.body).insertAdjacentElement('afterend', b); b.onclick = venster; }
     const v = Revisie.van(S()), vast = v.status === 'vastgesteld';
     b.classList.toggle('vast', vast);
-    b.innerHTML = `<span class="stip" aria-hidden="true"></span>${vast ? 'Vastgesteld' : 'Concept'}${v.versie ? ` <small>v${esc(v.versie)}</small>` : ''}`;
+    // op een smal scherm (tablet) alleen het bolletje en het versienummer, zodat de tabbladen van de gebouwdelen ruimte houden
+    b.classList.toggle('mv', !!v.versie);
+    b.innerHTML = `<span class="stip" aria-hidden="true"></span><span class="stw">${vast ? 'Vastgesteld' : 'Concept'}</span>${v.versie ? ` <small>v${esc(v.versie)}</small>` : ''}`;
     b.title = (vast ? `Vastgesteld${v.datum ? ' op ' + Revisie.dag(v.datum) : ''}${S().vastgesteld ? ' door ' + S().vastgesteld : ''}, versie ${v.versie}. Wijzig je het plan, dan wordt het weer concept.` : `Concept${v.versie ? ', versie ' + v.versie + ' in bewerking' : ''}. Klaar? Stel het plan vast.`) + ' Klik om de status te veranderen.';
     b.setAttribute('aria-label', 'Status van het plan: ' + Revisie.label(S()) + '. Status veranderen');
   }
@@ -35,29 +38,33 @@ const STATUS = (() => {
         <label class="check"><input type="radio" name="seStatus" value="vastgesteld"> <span><b>Vastgesteld</b> · goedgekeurd en in gebruik</span></label>
         <div id="seVast"><div class="row" style="gap:10px"><div class="field" style="flex:1"><label for="seDatum">Vastgesteld op</label><input type="date" id="seDatum"></div>
           <div class="field" style="width:110px"><label for="seVersie">Versie</label><input type="number" id="seVersie" min="1" max="999" step="1"></div></div>
-          <div class="field"><label for="seDoor">Vastgesteld door (komt onderaan op de plattegronden)</label><input type="text" id="seDoor" maxlength="80" placeholder="bijv. QHSE-manager"></div></div>
-        <p class="muted" style="margin:6px 0 12px">De status staat onderaan op elk blad. Wijzig je een vastgesteld plan, dan wordt het vanzelf weer concept met het volgende versienummer.</p>
+          <div class="field"><label for="seDoor">Vastgesteld door (komt onderaan op de plattegronden)</label><input type="text" id="seDoor" maxlength="80" placeholder="bijv. QHSE-manager"></div>
+          <p class="muted" id="seHint" style="margin:0 0 6px"></p></div>
+        <p class="muted" style="margin:6px 0 12px">De status staat onderaan op elk blad; een concept krijgt daar ook de markering CONCEPT. Wijzig je een vastgesteld plan (ook "vastgesteld door"), dan wordt het vanzelf weer concept met het volgende versienummer.</p>
         <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" type="button" data-x>Annuleren</button><button class="btn primary" id="seKnop">Opslaan</button></div></div></form>`;
       document.body.appendChild(d);
       d.querySelectorAll('[data-x]').forEach(x => x.onclick = () => d.close());
       d.querySelectorAll('input[name=seStatus]').forEach(x => x.onchange = bij);
       d.querySelector('form').onsubmit = ev => {
         ev.preventDefault();
-        const vast = d.querySelector('input[value=vastgesteld]').checked, oud = Revisie.van(S()), t = new Date().toISOString();
-        const nieuw = vast ? {status: 'vastgesteld', datum: $('#seDatum').value || Revisie.vandaag(), versie: Math.max(1, Math.round(+$('#seVersie').value || 1)), t}
-          : {status: 'concept', versie: oud.status === 'vastgesteld' ? oud.versie + 1 : oud.versie, t};
-        if (!nieuw.versie) delete nieuw.versie;
-        const door = vast ? $('#seDoor').value.trim() : S().vastgesteld || '';
+        const vast = d.querySelector('input[value=vastgesteld]').checked;
+        const keuze = {vast, datum: $('#seDatum').value, versie: $('#seVersie').value, door: $('#seDoor').value};
+        // eerst op een kopie proberen: mag het (versies gaan nooit terug) en verandert er iets?
+        const proef = Revisie.kies(JSON.parse(JSON.stringify({settings: S(), parts: DATA.parts.map(p => ({rev: p.rev}))})), keuze);
+        if (proef.fout){ const x = $('#seVersie'); x.setCustomValidity(proef.fout); x.reportValidity(); x.focus(); x.select(); return; }
         d.close();
-        if (JSON.stringify(Object.assign({}, nieuw, {t: 0})) === JSON.stringify(Object.assign({}, S().revisie || {status: 'concept'}, {t: 0})) && door === (S().vastgesteld || '')) return;
-        pushUndo(); S().revisie = nieuw; S().vastgesteld = door; meet(); markDirty(); toon(); herteken();
-        melding(vast ? `Vastgesteld: versie ${nieuw.versie}, ${Revisie.dag(nieuw.datum)}. Dat staat nu onderaan op elk blad.` : `Het plan is weer concept${nieuw.versie ? ', versie ' + nieuw.versie : ''}.`);
+        if (!proef.gewijzigd) return;
+        pushUndo(); const nieuw = Revisie.kies(DATA, keuze).status; meet(); markDirty(); toon(); herteken(); try { renderProps(); } catch(e){}   // eslint-disable-line no-undef
+        // (de revisiedatum in het paneel volgt de datum van vaststellen)
+        melding(vast ? `Vastgesteld: versie ${nieuw.versie}, ${Revisie.dag(nieuw.datum)}. Dat staat nu onderaan op elk blad, en de revisiedatum van elk gebouwdeel is ${Revisie.revVan(nieuw.datum)}.` : `Het plan is concept${nieuw.versie ? ', versie ' + nieuw.versie : ''}. Op het blad staat nu CONCEPT.`);
       };
     }
     function bij(){ const vast = d.querySelector('input[value=vastgesteld]').checked; $('#seVast').style.opacity = vast ? '' : '.45'; ['seDatum', 'seVersie', 'seDoor'].forEach(i => { $('#' + i).disabled = !vast; }); }
     const v = Revisie.van(S());
     d.querySelector(`input[value=${v.status}]`).checked = true;
-    $('#seDatum').value = v.datum || Revisie.vandaag(); $('#seVersie').value = Revisie.volgende(S()); $('#seDoor').value = S().vastgesteld || '';
+    $('#seDatum').value = v.status === 'vastgesteld' ? v.datum || '' : Revisie.vandaag(); $('#seVersie').value = Revisie.volgende(S()); $('#seDoor').value = S().vastgesteld || '';
+    $('#seVersie').setCustomValidity(''); $('#seVersie').oninput = () => $('#seVersie').setCustomValidity('');
+    $('#seHint').textContent = (v.laatste ? `Laatst vastgestelde versie: ${v.laatste}. Opnieuw vaststellen kan met versie ${Revisie.minimum(S())} of hoger. ` : '') + 'De revisiedatum op de bladen wordt de datum van vaststellen.';
     bij(); d.showModal(); d.querySelector('input[name=seStatus]:checked').focus();
   }
   const melding = t => { try { NAV.toast(t, {sluit: true, ms: 9000}); } catch(e){ try { flash(t); } catch(x){} } };

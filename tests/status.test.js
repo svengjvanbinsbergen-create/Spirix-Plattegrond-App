@@ -102,10 +102,16 @@ async function scenario(br, basis, W, H, shots){
   ok(opg.data.settings.revisie.status === 'concept' && /^Concept v4$/.test(await pil(pg)), '"Gecontroleerd" veranderen: weer concept, ook bewaard', opg.data.settings.revisie);
   await pg.evaluate(() => document.activeElement.blur()); await pg.keyboard.press('Control+z'); await pg.evaluate(() => Bewaren.nu());
   ok(await pg.evaluate(() => DATA.settings.revisie.status === 'vastgesteld'), 'Ctrl+Z: weer vastgesteld');
-  // "vastgesteld door" in Instellingen veranderen is geen wijziging van het plan
-  await pg.evaluate(() => { const i = document.getElementById('tVast'); i.value = 'QHSE-manager A. Visser'; i.dispatchEvent(new Event('change')); }); await pg.waitForTimeout(150);
-  ok(await pg.evaluate(() => DATA.settings.revisie.status === 'vastgesteld' && DATA.settings.vastgesteld === 'QHSE-manager A. Visser'), '"Vastgesteld door" aanpassen houdt het plan vastgesteld');
-  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(100);
+  // "vastgesteld door" in Instellingen veranderen is een wijziging: weer concept, volgende versie (net als elke andere)
+  await pg.evaluate(() => { const i = document.getElementById('tVast'); i.value = 'QHSE-manager A. Visser'; i.dispatchEvent(new Event('change')); }); await pg.waitForTimeout(200);
+  s = await pg.evaluate(() => DATA.settings.revisie);
+  ok(s.status === 'concept' && s.versie === 4 && await pg.evaluate(() => DATA.settings.vastgesteld) === 'QHSE-manager A. Visser' && /^Concept v4$/.test(await pil(pg)), '"Vastgesteld door" veranderen bij een vastgesteld plan: weer concept, versie 4', s);
+  ok(/weer concept, versie 4/.test(await toast(pg)), 'met dezelfde melding als bij andere wijzigingen', await toast(pg));
+  await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap'); await pg.waitForTimeout(100);
+  ok(!/Visser/.test(await voet(pg)) && /Concept, versie 4/.test(await voet(pg)), 'het blad zegt geen "vastgesteld door Visser" (die heeft het niet vastgesteld)', await voet(pg));
+  await pg.click('#pvBack');
+  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(150);
+  ok(await pg.evaluate(() => DATA.settings.revisie.status === 'vastgesteld' && DATA.settings.revisie.versie === 3 && DATA.settings.vastgesteld === 'QHSE-manager J. de Boer'), 'Ctrl+Z: naam en status samen terug (vastgesteld v3, J. de Boer)');
   // indeling van het blad wijzigen telt ook
   await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap'); await pg.click('#bwKnop'); await pg.waitForTimeout(100);
   const nb = await pg.evaluate(() => { const b = BLAD.sjabloon(false).blokken.find(x => x.type === 'noord'); const e = document.querySelector(`#pvPages .bb[data-b="${b.id}"]`).getBoundingClientRect(); return [e.left + e.width / 2, e.top + e.height / 2]; });
@@ -128,12 +134,64 @@ async function scenario(br, basis, W, H, shots){
   ok(/^Vastgesteld v4$/.test(await pil(pg)), 'vastgesteld als versie 4');
   await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap');
   ok(/Vastgesteld op 2 december 2026 door QHSE-manager J\. de Boer · versie 4/.test(await voet(pg)), 'blad volgt de nieuwe status', await voet(pg));
+  ok(/Revisie 02-12-2026/.test(await voet(pg)) && await pg.evaluate(() => DATA.parts.every(p => p.rev === '02-12-2026')), 'één datum: de revisiedatum van elk gebouwdeel volgt de datum van vaststellen', await voet(pg));
+  ok(await pg.evaluate(() => document.getElementById('pRev').value) === '02-12-2026', 'ook in het paneel van het gebouwdeel');
+  ok(await pg.evaluate(() => document.querySelectorAll('#pvPages .blad-concept').length) === 0, 'vastgesteld: geen CONCEPT op het blad');
   await pg.click('#pvBack');
-  await pg.keyboard.press('Control+z'); await pg.keyboard.press('Control+z'); await pg.waitForTimeout(150);
-  ok(/^Vastgesteld v3$/.test(await pil(pg)), 'Ctrl+Z (twee keer): terug naar vastgesteld v3');
+  // versies gaan nooit terug: opnieuw vaststellen vraagt een hogere versie
+  await pg.click('#statusKnop'); await pg.waitForTimeout(80);
+  ok(await pg.evaluate(() => document.getElementById('seVersie').value === '4' && /Laatst vastgestelde versie: 4.*versie 5 of hoger/.test(document.getElementById('seHint').textContent)), 'venster: laatst vastgestelde versie 4, opnieuw kan met 5 of hoger', await pg.evaluate(() => document.getElementById('seHint').textContent));
+  await pg.fill('#seDoor', 'Directie'); await pg.click('#seKnop'); await pg.waitForTimeout(100);
+  ok(await pg.evaluate(() => document.getElementById('dlgStatusEd').open && /versie 5 of hoger/.test(document.getElementById('seVersie').validationMessage) && DATA.settings.vastgesteld === 'QHSE-manager J. de Boer'), 'andere "vastgesteld door" met dezelfde versie 4: geweigerd, venster blijft open en zegt waarom', await pg.evaluate(() => document.getElementById('seVersie').validationMessage));
+  await pg.fill('#seVersie', '2'); await pg.click('#seKnop'); await pg.waitForTimeout(100);
+  ok(await pg.evaluate(() => document.getElementById('dlgStatusEd').open && DATA.settings.revisie.versie === 4), 'versie 2 (lager): geweigerd');
+  await shot(pg, 'versie-terug-geweigerd');
+  await pg.fill('#seVersie', '5'); await pg.click('#seKnop'); await pg.waitForTimeout(150);
+  ok(await pg.evaluate(() => !document.getElementById('dlgStatusEd').open && DATA.settings.revisie.versie === 5 && DATA.settings.vastgesteld === 'Directie') && /^Vastgesteld v5$/.test(await pil(pg)), 'versie 5: opnieuw vastgesteld door Directie');
+  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(100);
+  ok(/^Vastgesteld v4$/.test(await pil(pg)), 'Ctrl+Z: terug naar v4');
+  // concept v5 -> vaststellen met versie 4 kan niet meer
+  await pg.click('#statusKnop'); await pg.check('#dlgStatusEd input[value=concept]'); await pg.click('#seKnop'); await pg.waitForTimeout(100);
+  await pg.click('#statusKnop'); await pg.check('#dlgStatusEd input[value=vastgesteld]');
+  ok(await pg.evaluate(() => document.getElementById('seVersie').value === '5'), 'na concept v5 stelt vaststellen versie 5 voor');
+  await pg.fill('#seVersie', '4'); await pg.click('#seKnop'); await pg.waitForTimeout(100);
+  ok(await pg.evaluate(() => document.getElementById('dlgStatusEd').open && DATA.settings.revisie.status === 'concept'), 'versie 4 terug vaststellen: geweigerd');
+  await pg.click('#dlgStatusEd .dlg-b [data-x]');
+
+  // een concept afdrukken: eerst een vraag, en CONCEPT op het blad
+  await pg.evaluate(() => { window.__afgedrukt = 0; window.print = () => { window.__afgedrukt++; }; });
+  await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap'); await pg.waitForTimeout(100);
+  const nPag = await pg.evaluate(() => document.querySelectorAll('#pvPages .page').length);
+  ok(nPag > 0 && await pg.evaluate(() => document.querySelectorAll('#pvPages .blad-concept').length) === nPag, 'concept: elk blad heeft de markering CONCEPT');
+  ok(await pg.evaluate(() => { const e = document.querySelector('#pvPages .blad-concept'); return getComputedStyle(e).pointerEvents === 'none' && e.textContent === 'CONCEPT'; }), 'de markering zit klikken niet in de weg');
+  await shot(pg, 'blad-concept-markering');
+  await pg.click('#pvGo'); await pg.waitForTimeout(150);
+  ok(await pg.evaluate(() => document.getElementById('dlgPast').open && /Dit plan is nog Concept v5 — toch afdrukken\?/.test(document.getElementById('pastTekst').textContent)), 'Afdrukken: eerst "Dit plan is nog Concept v5 — toch afdrukken?"', await pg.evaluate(() => (document.getElementById('pastTekst') || {}).textContent));
+  await shot(pg, 'concept-afdrukvraag');
+  await pg.click('#pastKnoppen button:has-text("Annuleren")'); await pg.waitForTimeout(100);
+  ok(await pg.evaluate(() => window.__afgedrukt) === 0, 'Annuleren: niet afgedrukt');
+  await pg.keyboard.press('Control+p'); await pg.waitForTimeout(150);
+  ok(await pg.evaluate(() => document.getElementById('dlgPast').open), 'Ctrl+P vraagt het ook');
+  await pg.click('#pastKnoppen button:has-text("Toch afdrukken")'); await pg.waitForTimeout(150);
+  ok(await pg.evaluate(() => window.__afgedrukt) === 1, 'Toch afdrukken: afgedrukt (met CONCEPT)');
+  await pg.click('#pvBack');
+  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(100);
+  ok(/^Vastgesteld v4$/.test(await pil(pg)), 'Ctrl+Z: weer vastgesteld v4');
+  await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap');
+  await pg.click('#pvGo'); await pg.waitForTimeout(150);
+  ok(await pg.evaluate(() => !document.getElementById('dlgPast').open && window.__afgedrukt === 2), 'vastgesteld: afdrukken zonder vraag');
+  // Ctrl+Z in het afdrukvoorbeeld werkt op de indeling; zonder indelingsstap zegt het hoe je de tekening ongedaan maakt
+  await pg.click('#pvBack');
+  await pg.evaluate(() => { pushUndo(); P().symbols.push({ id: 'y11', t: 'brandblusser', x: 900, y: 400 }); markDirty(); render(); }); await pg.waitForTimeout(150);
+  const nSym = await pg.evaluate(() => P().symbols.length);
+  await pg.evaluate(() => openPrint('part')); await pg.waitForSelector('#pvPages .pv-wrap');
+  await pg.keyboard.press('Control+z'); await pg.waitForTimeout(100);
+  ok(await pg.evaluate(n => P().symbols.length === n && /Ctrl\+Z werkt hier op de indeling.*sluit eerst het afdrukvoorbeeld/.test(document.getElementById('bwMelding').textContent), nSym), 'afdrukvoorbeeld: Ctrl+Z laat de tekening staan en zegt "sluit eerst het afdrukvoorbeeld"', await pg.evaluate(() => (document.getElementById('bwMelding') || {}).textContent));
+  await pg.click('#pvBack'); await pg.keyboard.press('Control+z'); await pg.waitForTimeout(150);
+  ok(await pg.evaluate(n => P().symbols.length === n - 1, nSym) && /^Vastgesteld v4$/.test(await pil(pg)), 'op de tekentafel maakt Ctrl+Z de tekening wel ongedaan');
   await pg.evaluate(() => Bewaren.nu());
   const rec = await pg.evaluate(() => Opslag.lees('va'));
-  ok(rec.data.settings.revisie.versie === 3 && rec.naam === 'Frico' && rec.data.settings.bedrijf === 'Zuivelfabriek Frico', 'bewaard: status, projectnaam en bedrijfsnaam blijven elk van zichzelf');
+  ok(rec.data.settings.revisie.versie === 4 && rec.naam === 'Frico' && rec.data.settings.bedrijf === 'Zuivelfabriek Frico', 'bewaard: status, projectnaam en bedrijfsnaam blijven elk van zichzelf');
   await pg.close();
 
   // concept-plan: geen "vastgesteld door" op het blad, ook al is die naam ingevuld
@@ -142,6 +200,11 @@ async function scenario(br, basis, W, H, shots){
   await p2.evaluate(() => openPrint('part')); await p2.waitForSelector('#pvPages .pv-wrap'); await p2.waitForTimeout(100);
   v = await voet(p2);
   ok(/Kantine · Concept/.test(v) && !/Directie/.test(v) && !/Vastgesteld/.test(v), 'blad van een concept: "Concept", geen "Vastgesteld: …"', v);
+  ok(await p2.evaluate(() => document.querySelectorAll('#pvPages .blad-concept').length) > 0, 'en CONCEPT schuin over het blad');
+  await p2.evaluate(() => { window.print = () => {}; }); await p2.click('#pvGo'); await p2.waitForTimeout(150);
+  ok(await p2.evaluate(() => /Dit plan is nog Concept — toch afdrukken\?/.test(document.getElementById('pastTekst').textContent)), 'concept zonder versie: "Dit plan is nog Concept — toch afdrukken?"');
+  await p2.keyboard.press('Escape'); await p2.waitForTimeout(80);
+  ok(await p2.evaluate(() => !document.getElementById('dlgPast').open && !document.getElementById('printView').hidden), 'Esc sluit alleen de vraag');
   await shot(p2, 'blad-concept');
   // losse plaatshouders in een eigen tekstregel
   await p2.evaluate(() => { const T = BLAD.sjabloon(false), b = T.blokken.find(x => x.type === 'regel' && /revisie/.test(x.tekst)); b.tekst = '{status} {versie} {vastgesteldop} {door}'; renderPrint(); });
@@ -149,6 +212,31 @@ async function scenario(br, basis, W, H, shots){
   await p2.close();
   ok(fouten.length === 0, 'geen fouten in de pagina', fouten);
   await ctx.close();
+}
+
+// kopbalk op tablet: het statuslabel duwt geen tabblad van een gebouwdeel onder de weergaveknop
+async function kopbalk(br, basis, shots){
+  console.log('== kopbalk op tablet en laptop');
+  for (const [W, H, touch] of [[768, 1024, true], [820, 1180, true], [1024, 768, false], [1180, 820, true], [1440, 900, false]]){
+    const ctx = await br.newContext({ viewport: { width: W, height: H }, hasTouch: touch });
+    await zaai(ctx, basis);
+    const z = await ctx.newPage(); await z.goto(basis + '/index.html');
+    await z.evaluate(async () => { const r = await Opslag.lees('va'); const d2 = JSON.parse(JSON.stringify(r.data.parts[0])); d2.id = 'db2'; d2.name = 'Verdieping'; r.data.parts[0].name = 'Begane grond'; r.data.parts.push(d2); await Opslag.bewaar(r); });
+    await z.close();
+    const fouten = [], pg = await open(ctx, basis, 'va', fouten);
+    const m = await pg.evaluate(() => {
+      const nav = document.getElementById('tabs').getBoundingClientRect();
+      const tabs = [...document.querySelectorAll('#tabs > *')].map(t => { const r = t.getBoundingClientRect(); return r.left >= nav.left - 1 && r.right <= nav.right + 1; });
+      const kids = [...document.querySelector('header').querySelectorAll('button, .brand, #statusKnop, a')].filter(e => e.offsetWidth); const ov = [];
+      for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++){ const a = kids[i].getBoundingClientRect(), b = kids[j].getBoundingClientRect(); if (kids[i].contains(kids[j]) || kids[j].contains(kids[i])) continue;
+        if (a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2) ov.push((kids[i].id || kids[i].textContent.trim().slice(0, 12)) + ' x ' + (kids[j].id || kids[j].textContent.trim().slice(0, 12))); }
+      const k = document.getElementById('statusKnop'); return { tabs, ov, sw: document.documentElement.scrollWidth, pil: k.textContent.replace(/\s+/g, ' ').trim(), pilZichtbaar: k.getBoundingClientRect().right <= innerWidth };
+    });
+    ok(m.tabs.length >= 3 && m.tabs.every(Boolean) && !m.ov.length && m.sw <= W && m.pilZichtbaar, `${W}x${H}: alle tabbladen helemaal zichtbaar, niets overlapt, label "${m.pil}"`, m);
+    if (shots) await pg.screenshot({ path: path.join(shots, `status-kopbalk-${W}x${H}.png`), clip: { x: 0, y: 0, width: W, height: 140 } });
+    ok(!fouten.length, `${W}x${H}: geen fouten`, fouten);
+    await ctx.close();
+  }
 }
 
 (async () => {
@@ -159,6 +247,7 @@ async function scenario(br, basis, W, H, shots){
   try {
     await scenario(br, srv.basis, 1440, 900, shots);
     await scenario(br, srv.basis, 1024, 768, shots);
+    await kopbalk(br, srv.basis, shots);
   } finally { await br.close(); srv.stop(); }
   console.log(`\n${goed} goed, ${fouten} fout`);
   process.exit(fouten ? 1 : 0);

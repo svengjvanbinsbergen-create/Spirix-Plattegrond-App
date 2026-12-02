@@ -22,6 +22,7 @@ Ontruimingsplattegronden en calamiteitenplattegronden voor de brandweer maken en
 | `js/status.js` | Status van het plan in de tekentafel: label bovenaan, venster, en een wijziging aan een vastgesteld plan maakt het weer concept (volgende versie) |
 | `tests/navigatie.test.js` | Playwright-test voor zoomen, schuiven, selecteren en kopiëren/plakken: `node tests/navigatie.test.js` |
 | `tests/start.test.js`, `tests/status.test.js`, `tests/indeling.test.js` | Playwright-tests voor het startscherm (met prullenbak en twee tabbladen), de status van het plan, en "Indeling aanpassen" op het afdrukblad: `node tests/<naam>.test.js` |
+| `tests/upgrade.test.js` | Overgang van de vorige versie: maakt projecten met de oude code (uit git, commit f9ffc3f) en opent ze met deze versie op dezelfde origin; elk blad moet precies dezelfde tekstregels afdrukken: `node tests/upgrade.test.js` |
 | `vendor/pdfjs` | pdf.js 4.10.38 (Apache 2.0) om PDF's te lezen |
 
 Het oude losse HTML-bestand van het prototype open je via **Bestand openen** op het startscherm.

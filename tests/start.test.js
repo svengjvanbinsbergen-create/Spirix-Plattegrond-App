@@ -53,7 +53,9 @@ async function zaai(ctx, basis, aantal, extra = true){
       });
       if (extra && aantal){
         // oud project (vóór schema 2): projectnaam wordt eenmalig de huidige bedrijfsnaam
-        const oud = maak('k7', 'Oude projectnaam', 'Kerkstraat 1, Sneek', ['Begane grond'], 7); oud.data.settings.bedrijf = 'Smederij Bouma BV'; s.put(oud);
+        // en zonder status, maar met "vastgesteld door": dat wordt vastgesteld, versie 1, op de revisiedatum van de gebouwdelen
+        const oud = maak('k7', 'Oude projectnaam', 'Kerkstraat 1, Sneek', ['Begane grond'], 7); oud.data.settings.bedrijf = 'Smederij Bouma BV';
+        delete oud.data.settings.revisie; oud.data.settings.vastgesteld = 'Brandweer-adviseur'; s.put(oud);
         // in de prullenbak: 2 dagen en 31 dagen geleden (die laatste is na 30 dagen definitief weg)
         const b1 = maak('k8', 'Kapsalon Knip', 'Dorpsweg 2, Joure', ['Salon'], 8); b1.schema = 2; b1.prullenbak = new Date(Date.now() - 2 * 864e5).toISOString(); s.put(b1);
         const b2 = maak('k9', 'Oud Archief', 'Laan 9, Sneek', ['Archief'], 9); b2.schema = 2; b2.prullenbak = new Date(Date.now() - 31 * 864e5).toISOString(); s.put(b2);
@@ -89,6 +91,7 @@ async function scenario(br, basis, W, H, shots){
   ok(n.length === 8 && n[0] === 'Smederij Bouma BV' && await pg.evaluate(() => document.getElementById('aantal').textContent === '8'), 'alle projecten (niet die in de prullenbak), laatst gewijzigd bovenaan', n);
   let r = await record(pg, 'k7');
   ok(r.naam === 'Smederij Bouma BV' && r.schema === 2 && r.data.settings.bedrijf === 'Smederij Bouma BV', 'oud project: projectnaam wordt eenmalig de huidige bedrijfsnaam', { naam: r.naam });
+  ok(r.data.settings.revisie.status === 'vastgesteld' && r.data.settings.revisie.versie === 1 && r.data.settings.revisie.datum === '2026-11-01' && /Vastgesteld.*versie 1 · 1 november 2026 · Brandweer-adviseur/.test(await pg.textContent('.proj[data-id="k7"] .pstatus')), 'oud project met "vastgesteld door": Vastgesteld, versie 1, op de revisiedatum', r.data.settings.revisie);
   ok(!(await ruw(pg, 'k9')) && !!(await ruw(pg, 'k8')), 'na 30 dagen in de prullenbak definitief weg; 2 dagen oud blijft');
   ok(await pg.evaluate(() => !document.getElementById('bBak').hidden && document.getElementById('bBak').textContent === 'Prullenbak (1)'), 'knop "Prullenbak (1)" in de balk');
   ok(await pg.evaluate(() => { const k = document.querySelector('.proj[data-id="k1"] .pstatus').textContent; return /Vastgesteld/.test(k) && /versie 3/.test(k) && /15 november 2026/.test(k) && /QHSE-manager/.test(k); }), 'status: vastgesteld met versie, datum en door wie op de kaart');
@@ -161,8 +164,15 @@ async function scenario(br, basis, W, H, shots){
   r = await record(pg, 'k0');
   ok(r.data.settings.revisie.status === 'concept' && r.data.settings.revisie.versie === 3, 'terug naar concept: versie 3 in bewerking', r.data.settings.revisie);
   await pg.click('.proj[data-id="k0"] [data-a="status"]'); await wacht(pg, 80);
-  ok(await pg.evaluate(() => document.getElementById('stVersie').value === '3'), 'vaststellen stelt dan versie 3 voor'); await pg.keyboard.press('Escape');
-  await pg.keyboard.press('Control+z'); await wacht(pg); await pg.keyboard.press('Control+z'); await wacht(pg);
+  ok(await pg.evaluate(() => document.getElementById('stVersie').value === '3' && /Laatst vastgestelde versie: 2.*versie 3 of hoger/.test(document.getElementById('stHint').textContent)), 'vaststellen stelt dan versie 3 voor (en zegt dat 2 de laatste was)');
+  await pg.check('#dlgStatus input[value="vastgesteld"]'); await pg.fill('#stVersie', '1'); await pg.click('#stKnop'); await wacht(pg);
+  ok(await pg.evaluate(() => document.getElementById('dlgStatus').open && /versie 3 of hoger/.test(document.getElementById('stVersie').validationMessage)) && (await record(pg, 'k0')).data.settings.revisie.status === 'concept', 'versie 1 terug vaststellen: geweigerd, venster blijft open en zegt waarom', await pg.evaluate(() => document.getElementById('stVersie').validationMessage));
+  await shot('versie-terug');
+  await pg.keyboard.press('Escape'); await wacht(pg, 50);
+  await pg.keyboard.press('Control+z'); await wacht(pg);
+  ok(/^Ongedaan gemaakt: status van "Bakkerij De Vries": concept, versie 3\. "Bakkerij De Vries" is weer Vastgesteld · versie 2\./.test(await toastTekst(pg)), 'Ctrl+Z na een statuswijziging: melding zegt wat ongedaan is en hoe het nu is', await toastTekst(pg));
+  await shot('status-ongedaan');
+  await pg.keyboard.press('Control+z'); await wacht(pg);
   ok(Revisie_concept(await record(pg, 'k0')), 'twee keer Ctrl+Z: weer zoals het was');
 
   // dupliceren: concept, zonder "vastgesteld door", revisiedata en controles
@@ -248,6 +258,16 @@ async function scenario(br, basis, W, H, shots){
   await pg.click('.proj[data-id="k6"] .pmeta'); await pg.keyboard.press('Control+z'); await wacht(pg, 150);
   ok((await record(pg, 'k6')).naam === 'Garage Postma & Zn' && /intussen gewijzigd/.test(await toastTekst(pg)), 'ongedaan maken overschrijft geen werk uit een ander tabblad');
 
+  // reservekopie terugzetten houdt de projectnaam (niet de bedrijfsnaam)
+  await pg.click('.proj[data-id="k2"] .meer'); await pg.click('.pmenu [data-a="naam"]'); await wacht(pg, 80); await pg.keyboard.press('Control+a'); await pg.keyboard.type('Vestiging Noord (kopie terug)'); await pg.keyboard.press('Enter'); await wacht(pg, 200);
+  const dl2 = pg.waitForEvent('download'); await pg.click('.proj[data-id="k2"] [data-a="kopie"]'); const dlx = await dl2, bestand = path.join(require('os').tmpdir(), `pg-test-${process.pid}-${dlx.suggestedFilename()}`); await dlx.saveAs(bestand);
+  await pg.setInputFiles('#fImport', bestand); await wacht(pg, 400); try { fs.unlinkSync(bestand); } catch(e){}
+  const terug = await pg.evaluate(() => Opslag.alle().then(l => l.filter(r => r.id !== 'k2' && r.naam === 'Vestiging Noord (kopie terug)').map(r => ({ id: r.id, schema: r.schema, bedrijf: r.data.settings.bedrijf }))));
+  const kaartNaam = terug[0] && await pg.textContent(`.proj[data-id="${terug[0].id}"] .pnaam`);
+  ok(terug.length === 1 && terug[0].schema === 2 && kaartNaam === 'Vestiging Noord (kopie terug)' && terug[0].bedrijf !== kaartNaam, 'hernoemen → reservekopie → terugzetten: de projectnaam blijft (schema 2)', { terug, kaartNaam });
+  await pg.reload(); await wacht(pg, 250);
+  ok(terug[0] && await pg.textContent(`.proj[data-id="${terug[0].id}"] .pnaam`) === 'Vestiging Noord (kopie terug)', 'ook na herladen');
+
   // Backspace in het zoekveld wist tekst, geen project
   await pg.fill('#zoek', 'ab'); await pg.keyboard.press('Backspace'); ok(!(await record(pg, 'k0')).prullenbak, 'Backspace in het zoekveld verwijdert geen project');
   await pg.fill('#zoek', '');
@@ -256,6 +276,15 @@ async function scenario(br, basis, W, H, shots){
   ok(await pg.evaluate(() => document.getElementById('dlgMelding').open && /definitief verwijderen/.test(document.getElementById('mTekst').textContent)), 'Prullenbak leegmaken vraagt eerst');
   await pg.click('#mJa'); await wacht(pg, 250);
   ok(!(await ruw(pg, 'k8')) && !(await ruw(pg, 'k5')) && await pg.evaluate(() => document.getElementById('bBak').hidden && document.getElementById('kopTekst').textContent === 'Projecten'), 'leeg: terug naar de projecten, knop Prullenbak weg');
+  // lijstweergave op tablet en telefoon: niets steekt opzij uit
+  await pg.click('#weergave [data-w="lijst"]');
+  for (const [w, h] of [[768, 1024], [390, 844]]){
+    await pg.setViewportSize({ width: w, height: h }); await wacht(pg, 200);
+    const o = await pg.evaluate(() => ({ sw: document.documentElement.scrollWidth, uit: [...document.querySelectorAll('.proj *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > innerWidth + 1; }).length }));
+    ok(o.sw <= w && o.uit === 0, `lijstweergave op ${w}px: geen horizontale scroll, niets steekt uit`, o);
+    if (shots) await pg.screenshot({ path: path.join(shots, `start-lijst-${w}x${h}.png`) });
+  }
+  await pg.setViewportSize({ width: W, height: H }); await pg.click('#weergave [data-w="raster"]');
   ok(pagefouten.length === 0, 'geen fouten in de pagina', pagefouten);
   await ctx.close();
 }

@@ -67,8 +67,9 @@
       <label class="vink"><input type="radio" name="stStatus" value="vastgesteld"> <span><b>Vastgesteld</b><br><span class="s">Goedgekeurd en in gebruik, met datum en versienummer.</span></span></label>
     </div>
     <div id="stVast"><div class="rij"><label class="veld"><span>Vastgesteld op</span><input type="date" id="stDatum"></label><label class="veld"><span>Versie</span><input type="number" id="stVersie" min="1" max="999" step="1" inputmode="numeric"></label></div>
-      <label class="veld"><span>Vastgesteld door (komt onderaan op de plattegronden)</span><input id="stDoor" maxlength="80" placeholder="bijv. QHSE-manager J. de Boer"></label></div>
-    <p class="s">Wordt een vastgesteld plan daarna gewijzigd, dan wordt het vanzelf weer concept, met het volgende versienummer.</p>
+      <label class="veld"><span>Vastgesteld door (komt onderaan op de plattegronden)</span><input id="stDoor" maxlength="80" placeholder="bijv. QHSE-manager J. de Boer"></label>
+      <p class="s" id="stHint"></p></div>
+    <p class="s">Wordt een vastgesteld plan daarna gewijzigd (ook "vastgesteld door"), dan wordt het vanzelf weer concept, met het volgende versienummer.</p>
     <div class="knoppen"><button class="btn" type="button" data-sluit>Annuleren</button><button class="btn primary" id="stKnop">Opslaan</button></div>
   </form>
 </dialog>

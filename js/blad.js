@@ -157,7 +157,8 @@ const BLAD = (() => {
         const kop = b.kopTonen !== false && b.kop ? `<h4 style="background:${esc(kleurVan(T, b.kopKleur || 'hoofd'))};color:${esc(b.kopTekstKleur || '#fff')};font-size:${b.kopGrootte || 6.6}mm">${esc(b.kop).replace(/\n/g, '<br>')}</h4>` : '';
         return `${kop}<div class="t" style="font-size:${b.grootte || 4}mm;columns:${Math.max(1, b.kolommen || 1)}">${textHTML(tekstVan(b))}</div>`; }
       case 'regel': {
-        let t = vul(b.tekst, p, o, cal); if (/^\s*Revisie\s*$/i.test(t)) t = ''; if (b.hoofdletters) t = t.toUpperCase();   // geen revisiedatum: geen los woord "Revisie"
+        // geen revisiedatum: geen los woord "Revisie" (een plan uit de vorige versie drukt af zoals het daar deed)
+        let t = vul(b.tekst, p, o, cal); if (/^\s*Revisie\s*$/i.test(t) && !Revisie.van(DATA.settings).oud) t = ''; if (b.hoofdletters) t = t.toUpperCase();
         return `<div class="bk-regel" style="font-size:${b.grootte || 6}mm;font-weight:${b.vet ? 700 : 400};text-align:${{links: 'left', rechts: 'right'}[b.uitlijning] || 'center'};justify-content:${{links: 'flex-start', rechts: 'flex-end'}[b.uitlijning] || 'center'};color:${esc(b.kleur || '#111')}">${esc(t)}</div>`; }
       case 'logo': return b.beeld ? `<img src="${esc(b.beeld)}" alt="">` : (BLAD.bewerken ? '<div class="bk-leeg">Logo of afbeelding<br><small>kies rechts een bestand</small></div>' : '');
       case 'tabel': {
@@ -174,7 +175,13 @@ const BLAD = (() => {
   const paginaOpen = (T, cal) => { const [W, H] = maat(T); return `<div class="page blad${cal ? ' cal' : ''}" style="width:${W}mm;height:${H}mm;font-family:${FONTS[T.lettertype] || FONTS.Arial}">`; };
   function bladHTML(p, o, cal, sel){
     const T = sjabloon(cal), th = cal ? 0 : (o && o.rot) || 0;
-    return paginaOpen(T, cal) + T.blokken.map(b => blokHTML(T, b, p, o, cal, th, sel)).join('') + '</div>';
+    return paginaOpen(T, cal) + T.blokken.map(b => blokHTML(T, b, p, o, cal, th, sel)).join('') + conceptHTML(T) + '</div>';
+  }
+  // een concept krijgt een duidelijke maar rustige markering schuin over het blad (in de hoofdkleur, licht), en nooit bij vastgesteld
+  function conceptHTML(T){
+    if (!Revisie.markeren(DATA.settings)) return '';
+    const v = Revisie.van(DATA.settings), [W, H] = maat(T), hoek = -Math.atan2(H, W) * 180 / Math.PI;
+    return `<div class="blad-concept" title="Concept${v.versie ? ', versie ' + esc(v.versie) : ''}: nog niet vastgesteld" style="--hk:${esc(T.hoofdkleur || '#E5197E')}"><span style="transform:rotate(${hoek.toFixed(1)}deg);font-size:${Math.round(Math.min(W, H) * 0.2)}mm">CONCEPT</span></div>`;
   }
 
   /* ---------- tekst die niet past ----------
@@ -518,7 +525,7 @@ const BLAD = (() => {
           ${info ? `<p class="${info.fout ? 'bw-waarsch' : 'muted'}" id="bwPasInfo" role="status">${esc(info.tekst)}</p>` : ''}</div>`;
       }
       if (b.type === 'regel') h += `<label class="bw-f"><span>Tekst</span><input id="bwTekst" value="${esc(b.tekst || '')}"></label>
-        <p class="muted">Vult zichzelf in: {deel} {locatie} {adres} {bedrijf} {revisie} {datum} (vandaag). Status van het plan: {vastgesteld} (alles in één: " · Vastgesteld op … door … · versie 3", of " · Concept"), of los {status} {versie} {vastgesteldop} {door}</p>
+        <p class="muted">Vult zichzelf in: {deel} {locatie} {adres} {bedrijf} {revisie} {datum} (vandaag). Status van het plan: {vastgesteld} (alles in één: " · Vastgesteld op … door … · versie 3", of " · Concept"), of los {status} {versie} {vastgesteldop} {door}. Een concept krijgt schuin CONCEPT over het blad.</p>
         <div class="bw-rij"><label class="bw-f"><span>Grootte (mm)</span><input type="number" id="bwGrootte" min="1.5" max="40" step="0.1" value="${b.grootte || 6}"></label>
         <label class="bw-f"><span>Uitlijning</span><select id="bwUit">${['links', 'midden', 'rechts'].map(u => `<option ${u === (b.uitlijning || 'midden') ? 'selected' : ''}>${u}</option>`).join('')}</select></label></div>
         <label class="check"><input type="checkbox" id="bwVet" ${b.vet ? 'checked' : ''}> Vet</label>
@@ -620,7 +627,18 @@ const BLAD = (() => {
       d.showModal(); const h = k.querySelector('.primary'); if (h) h.focus();
     });
   }
+  // een concept afdrukken: eerst vragen (het blad draagt dan de markering CONCEPT)
+  async function conceptVraag(){
+    if (!Revisie.markeren(DATA.settings)) return true;
+    const v = Revisie.van(DATA.settings);
+    const k = await vraag(`<p style="margin:0 0 10px;line-height:1.45"><b>Dit plan is nog Concept${v.versie ? ' v' + esc(v.versie) : ''} — toch afdrukken?</b></p>
+      <p style="margin:0;line-height:1.45">Op elk blad staat dan schuin <b>CONCEPT</b>. Is het plan goedgekeurd, stel het dan eerst vast: dan verdwijnt de markering en staan datum, versie en "vastgesteld door" onderaan.</p>`,
+      [['nee', 'Annuleren'], ['vast', 'Eerst vaststellen…'], ['toch', 'Toch afdrukken', true]]);
+    if (k === 'vast' && typeof STATUS !== 'undefined') STATUS.venster();   // eslint-disable-line no-undef
+    return k === 'toch';
+  }
   async function magAfdrukken(){
+    if (!await conceptVraag()) return false;
     const cal = isCal(), fout = overloop(pagesFor(printSel), cal);
     if (!fout.length) return true;
     const T = sjabloon(cal), oud = oudeStandaard(T);
@@ -745,7 +763,9 @@ const BLAD = (() => {
       if (ctrl && (k === 'z' || k === 'y')){
         ev.preventDefault(); ev.stopImmediatePropagation();
         const terug = k === 'z' && !ev.shiftKey, stapel = terug ? undoStack : redoStack;
-        if (!stapel.length || !INDELING.has(stapel[stapel.length - 1])){ melding(terug ? 'Er is niets meer ongedaan te maken in de indeling.' : 'Er is niets opnieuw te doen in de indeling.'); return; }
+        if (!stapel.length){ melding(terug ? 'Er is niets meer ongedaan te maken in de indeling.' : 'Er is niets opnieuw te doen in de indeling.'); return; }
+        // daaronder ligt tekenwerk: dat blijft staan, en we zeggen hoe je het wel ongedaan maakt
+        if (!INDELING.has(stapel[stapel.length - 1])){ melding(terug ? 'Ctrl+Z werkt hier op de indeling (die is niet meer gewijzigd). Tekening ongedaan maken: sluit eerst het afdrukvoorbeeld.' : 'Ctrl+Y werkt hier op de indeling. Tekening opnieuw doen: sluit eerst het afdrukvoorbeeld.', 6000); return; }
         if (terug){ undo(); merk(redoStack[redoStack.length - 1]); } else { redo(); merk(undoStack[undoStack.length - 1]); }
         if (sel && !blok(sel)) sel = null;
         if (B.bewerken) teken(); else renderPrint();

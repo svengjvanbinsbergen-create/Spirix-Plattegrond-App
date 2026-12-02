@@ -29,12 +29,18 @@ const Opslag = (() => {
   const nieuwId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const stempel = r => r ? r.stempel || r.gewijzigd || '' : '';   // versie van een record (oudere records hebben alleen gewijzigd)
   // schema 2: projectnaam los van de bedrijfsnaam. Oudere projecten krijgen eenmalig de huidige bedrijfsnaam als projectnaam
-  // (bij lezen; het wordt bewaard bij de volgende keer bewaren). Zo verandert er voor de gebruiker niets.
+  // (bij lezen; het wordt bewaard bij de volgende keer bewaren). Zo verandert er voor de gebruiker niets: de vorige versie
+  // van het startscherm liet ook de bedrijfsnaam zien.
+  // Elk plan zonder status (gemaakt met de vorige versie) krijgt die uit wat het al had: zie Revisie.uitOud.
   function migreer(r){
-    if (!r || r.schema >= 2) return r;
-    const b = r.data && r.data.settings && String(r.data.settings.bedrijf || '').trim();
-    if (b) r.naam = b;
-    r.schema = 2; return r;
+    if (!r) return r;
+    if (!(r.schema >= 2)){
+      const b = r.data && r.data.settings && String(r.data.settings.bedrijf || '').trim();
+      if (b) r.naam = b;
+      r.schema = 2;
+    }
+    if (r.data) Revisie.migreer(r.data);
+    return r;
   }
 
   return {
@@ -103,19 +109,77 @@ function leesPlattegrondBestand(txt){
 }
 
 /* Status van een plan: concept of vastgesteld (met datum, versie en "vastgesteld door"). Eén bron: data.settings.revisie
-   {status, versie, datum, t} en data.settings.vastgesteld (door wie). Concept met versie N = versie N in bewerking. */
+   {status, versie, datum, laatste, oud, t} en data.settings.vastgesteld (door wie). Concept met versie N = versie N in bewerking.
+   laatste = het laatst vastgestelde versienummer (een nieuwe vaststelling moet hoger zijn: versies gaan nooit terug).
+   oud = overgenomen uit de vorige versie van de app, nog niet opnieuw vastgesteld: het blad drukt dan precies af wat het
+   daar afdrukte (" · Vastgesteld: <door>", of niets als er geen "vastgesteld door" was), zonder conceptmarkering. */
 const Revisie = {
-  van(s){ const v = s && s.revisie || {}; return v.status === 'vastgesteld' ? Object.assign({versie: 1}, v) : Object.assign({status: 'concept'}, v.versie ? {versie: v.versie} : {}, v.t ? {t: v.t} : {}); },
+  // een plan uit de vorige versie (zonder status): "vastgesteld door" ingevuld = vastgesteld, versie 1, op de laatste
+  // revisiedatum van de gebouwdelen (of zonder datum); anders concept zonder versie
+  uitOud(data){
+    const s = data && data.settings || {}, door = String(s.vastgesteld || '').trim();
+    if (!door) return {status: 'concept', oud: true};
+    const data_ = (data.parts || []).map(p => Revisie.isoVan(p && p.rev)).filter(Boolean).sort().pop();
+    return Object.assign({status: 'vastgesteld', versie: 1, laatste: 1, oud: true}, data_ ? {datum: data_} : {});
+  },
+  migreer(data){ const s = data && data.settings; if (s && (!s.revisie || typeof s.revisie !== 'object')) s.revisie = Revisie.uitOud(data); return data; },
+  // "15-10-2026", "5-1-2026", "15/10/2026", "15.10.2026" of "2026-10-15" -> "2026-10-15" (anders '')
+  isoVan(t){
+    t = String(t || '').trim(); let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/), j, mn, d;
+    if (m){ [j, mn, d] = [+m[1], +m[2], +m[3]]; } else if ((m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/))){ [d, mn, j] = [+m[1], +m[2], +m[3]]; } else return '';
+    const x = new Date(Date.UTC(j, mn - 1, d)); if (x.getUTCMonth() !== mn - 1 || x.getUTCDate() !== d) return '';
+    return `${j}-${String(mn).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  },
+  // "2026-10-15" -> "15-10-2026" (zoals de revisiedatum van een gebouwdeel)
+  revVan(iso){ const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; },
+  van(s){
+    const v = s && s.revisie && typeof s.revisie === 'object' ? s.revisie : Revisie.uitOud({settings: s || {}});
+    if (v.status === 'vastgesteld'){ const r = Object.assign({versie: 1}, v); if (!r.laatste) r.laatste = r.versie; return r; }
+    return Object.assign({status: 'concept'}, v.versie ? {versie: v.versie} : {}, v.laatste ? {laatste: v.laatste} : {}, v.oud ? {oud: true} : {}, v.t ? {t: v.t} : {});
+  },
   dag(d){ if (!d) return ''; try { return new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', {day: 'numeric', month: 'long', year: 'numeric'}); } catch(e){ return d; } },
   // korte tekst voor een label: "Vastgesteld · versie 3" of "Concept · versie 4"
   label(s){ const v = Revisie.van(s); return v.status === 'vastgesteld' ? `Vastgesteld · versie ${v.versie}` : `Concept${v.versie ? ' · versie ' + v.versie : ''}`; },
+  // komt er op het blad een conceptmarkering (en een vraag vóór afdrukken)? Niet bij vastgesteld, en niet bij een plan uit de
+  // vorige versie dat daar nooit een status had (dat drukt af zoals het altijd deed, tot iemand een status kiest)
+  markeren(s){ const v = Revisie.van(s); return v.status === 'concept' && !v.oud; },
   // voor de voettekst op het blad ({vastgesteld})
   voet(s){ const v = Revisie.van(s), door = String(s && s.vastgesteld || '').trim();
-    if (v.status === 'vastgesteld') return ` · Vastgesteld${v.datum ? ' op ' + Revisie.dag(v.datum) : ''}${door ? ' door ' + door : ''} · versie ${v.versie}`;
-    return ` · Concept${v.versie ? ', versie ' + v.versie : ''}`; },
-  // welk versienummer bij vaststellen voorgesteld wordt
-  volgende(s){ const v = Revisie.van(s); return v.versie || 1; },
+    if (v.status === 'vastgesteld'){
+      if (v.oud) return door ? ` · Vastgesteld: ${door}` : ' · Vastgesteld';   // precies zoals de vorige versie het afdrukte
+      return ` · Vastgesteld${v.datum ? ' op ' + Revisie.dag(v.datum) : ''}${door ? ' door ' + door : ''} · versie ${v.versie}`;
+    }
+    return v.oud ? '' : ` · Concept${v.versie ? ', versie ' + v.versie : ''}`; },
+  // het laagste versienummer dat een nieuwe vaststelling mag hebben
+  minimum(s){ const v = Revisie.van(s); return (v.laatste || 0) + 1; },
+  // welk versienummer bij vaststellen voorgesteld wordt: het huidige als het al vastgesteld is, anders minstens één hoger dan het vorige
+  volgende(s){ const v = Revisie.van(s); return v.status === 'vastgesteld' ? v.versie : Math.max(v.versie || 1, Revisie.minimum(s)); },
   // na een wijziging aan een vastgesteld plan: weer concept, met het volgende versienummer
-  naWijziging(s){ const v = Revisie.van(s); return {status: 'concept', versie: (v.versie || 1) + 1, t: new Date().toISOString()}; },
+  naWijziging(s){ const v = Revisie.van(s); return {status: 'concept', versie: Math.max((v.versie || 1) + 1, Revisie.minimum(s)), laatste: v.status === 'vastgesteld' ? v.versie : v.laatste || undefined, t: new Date().toISOString()}; },
+  /* De status kiezen (startscherm en tekentafel gebruiken allebei dit). keuze = {vast, datum, versie, door}.
+     Geeft {fout} als het niet mag, anders {status, gewijzigd}. Vaststellen zet ook de revisiedatum van elk gebouwdeel op de
+     datum van vaststellen: één datum op het blad. Nog eens vaststellen (iets anders dan alleen opslaan) moet een hogere versie hebben. */
+  kies(data, keuze){
+    const s = data.settings = data.settings || {}, oud = Revisie.van(s), t = new Date().toISOString(), doorNu = String(s.vastgesteld || '').trim();
+    let nieuw;
+    if (keuze.vast){
+      const datum = keuze.datum || Revisie.vandaag(), versie = Math.max(1, Math.round(+keuze.versie || 0)), door = String(keuze.door || '').trim();
+      // niets veranderd aan een vastgesteld plan: niets te doen (een leeg datumveld bij een plan zonder datum is ook niets)
+      const zelfde = oud.status === 'vastgesteld' && versie === oud.versie && (keuze.datum || '') === (oud.datum || '') && door === doorNu;
+      if (zelfde) return {gewijzigd: false};
+      if (!(versie >= Revisie.minimum(s))) return {fout: `Versie ${oud.laatste || oud.versie} is al vastgesteld. Een nieuwe vaststelling krijgt versie ${Revisie.minimum(s)} of hoger.`, minimum: Revisie.minimum(s)};
+      nieuw = {status: 'vastgesteld', datum, versie, laatste: versie, t};
+      s.revisie = nieuw; s.vastgesteld = door;
+      const rev = Revisie.revVan(datum); (data.parts || []).forEach(p => { p.rev = rev; });
+    } else {
+      if (oud.status === 'concept' && !oud.oud) return {gewijzigd: false};
+      nieuw = oud.status === 'vastgesteld' ? Revisie.naWijziging(s) : {status: 'concept', t};
+      if (oud.status === 'concept' && oud.versie) nieuw.versie = oud.versie;
+      if (oud.status === 'concept' && oud.laatste) nieuw.laatste = oud.laatste;
+      Object.keys(nieuw).forEach(k => nieuw[k] === undefined && delete nieuw[k]);
+      s.revisie = nieuw;
+    }
+    return {gewijzigd: true, status: nieuw};
+  },
   vandaag(){ const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 };

@@ -136,7 +136,9 @@
       else { await Opslag.terugzetten(kopie(voor)); meld(voor.prullenbak ? {id: voor.id, weg: true} : {id: voor.id, stempel: Opslag.stempel(voor), terug: true}); }
     }
     const v = h.paren[0][0]; if (v) inBak = !!v.prullenbak && inBak; await lijst(v && !v.prullenbak ? v.id : null);
-    toast(`Ongedaan gemaakt: ${h.tekst.charAt(0).toLowerCase() + h.tekst.slice(1)}`);
+    // zeg wat er ongedaan is gemaakt én hoe het nu is (bij een status: "… is weer Vastgesteld · versie 3")
+    const na = h.paren[0][1], nu = v && na && JSON.stringify(inst(v).revisie || null) !== JSON.stringify(inst(na).revisie || null) ? ` "${naamVan(v)}" is weer ${Revisie.label(inst(v))}.` : '';
+    toast(`Ongedaan gemaakt: ${h.tekst.charAt(0).toLowerCase() + h.tekst.slice(1)}.${nu}`);
   }
 
   /* ---------- acties ---------- */
@@ -207,28 +209,31 @@
   // status van het plan: concept of vastgesteld, met datum, versie en door wie (dezelfde gegevens als in de tekentafel en op het blad)
   async function statusKiezen(id, terugNaar){
     const r = await vers(id); if (!r) return;
-    const s = inst(r), v = Revisie.van(s), d = $('#dlgStatus');
+    const s = inst(r), v = Revisie.van(s), d = $('#dlgStatus'), min = Revisie.minimum(s);
     $('#stNaam').textContent = naamVan(r);
     d.querySelector(`input[value="${v.status}"]`).checked = true;
-    $('#stDatum').value = v.datum || Revisie.vandaag(); $('#stVersie').value = Revisie.volgende(s); $('#stDoor').value = s.vastgesteld || '';
+    // een vastgesteld plan toont wat er is vastgesteld (ook zonder datum); een concept stelt vandaag en de volgende versie voor
+    $('#stDatum').value = v.status === 'vastgesteld' ? v.datum || '' : Revisie.vandaag(); $('#stVersie').value = Revisie.volgende(s); $('#stDoor').value = s.vastgesteld || '';
+    $('#stHint').textContent = (v.laatste ? `Laatst vastgestelde versie: ${v.laatste}. Opnieuw vaststellen kan met versie ${min} of hoger. ` : '') + 'De revisiedatum op de bladen wordt de datum van vaststellen.';
+    $('#stVersie').setCustomValidity('');
+    $('#stVersie').oninput = () => $('#stVersie').setCustomValidity('');
     const bij = () => { const vast = d.querySelector('input[value="vastgesteld"]').checked; $('#stVast').classList.toggle('uit', !vast); $('#stDatum').disabled = $('#stVersie').disabled = $('#stDoor').disabled = !vast; };
     d.querySelectorAll('input[name=stStatus]').forEach(x => x.onchange = bij); bij();
     const focusTerug = () => { const k = kaart(id); const el = k && (terugNaar === 'meer' ? k.querySelector('.meer') : k.querySelector('[data-a="status"]')); (el || k || $('#zoek')).focus(); };
     d.onclose = () => { d.onclose = null; setTimeout(focusTerug, 0); };
     $('#fStatus').onsubmit = async ev => {
       ev.preventDefault();
-      const vast = d.querySelector('input[value="vastgesteld"]').checked, versie = Math.max(1, Math.round(+$('#stVersie').value || 1)), datumV = $('#stDatum').value || Revisie.vandaag(), door = $('#stDoor').value.trim();
+      const vast = d.querySelector('input[value="vastgesteld"]').checked;
       const voor = await vers(id); if (!voor){ d.close(); return; }
-      const na = kopie(voor), st = na.data.settings = na.data.settings || {}, oud = Revisie.van(st), t = new Date().toISOString();
-      // terug naar concept na vaststellen: de volgende versie is in bewerking
-      st.revisie = vast ? {status: 'vastgesteld', datum: datumV, versie, t} : {status: 'concept', versie: oud.status === 'vastgesteld' ? oud.versie + 1 : oud.versie, t};
-      if (!st.revisie.versie) delete st.revisie.versie;
-      if (vast) st.vastgesteld = door;
+      const na = kopie(voor), uit = Revisie.kies(na.data, {vast, datum: $('#stDatum').value, versie: $('#stVersie').value, door: $('#stDoor').value});
+      // versies gaan nooit terug: het venster blijft open en zegt welke versie wel kan
+      if (uit.fout){ const x = $('#stVersie'); x.setCustomValidity(uit.fout); x.reportValidity(); x.focus(); x.select(); return; }
       d.onclose = null; d.close();
-      if (JSON.stringify(Object.assign({}, st.revisie, {t: 0})) === JSON.stringify(Object.assign({}, inst(voor).revisie || {status: 'concept'}, {t: 0})) && (st.vastgesteld || '') === (inst(voor).vastgesteld || '')){ focusTerug(); return; }
+      if (!uit.gewijzigd){ focusTerug(); return; }
       // nieuwe stempel: een open tekentafel laadt de status (of neemt hem over bij bewaren, want hij is nieuwer)
       await Opslag.bewaar(na); meld({id, stempel: Opslag.stempel(na)});
-      stap(vast ? `"${naamVan(r)}" vastgesteld: versie ${versie}, ${Revisie.dag(datumV)}` : `"${naamVan(r)}" is weer concept`, [[voor, kopie(na)]]);
+      const nv = uit.status;
+      stap(`Status van "${naamVan(r)}": ` + (vast ? `vastgesteld, versie ${nv.versie}, ${Revisie.dag(nv.datum)}` : `concept${nv.versie ? ', versie ' + nv.versie : ''}`), [[voor, kopie(na)]]);
       await lijst(); focusTerug();
     };
     d.showModal(); (d.querySelector('input[name=stStatus]:checked') || d.querySelector('input')).focus();
@@ -347,7 +352,10 @@
       let o; try { o = leesPlattegrondBestand(await f.text()); } catch(err){ await vraag('In dit bestand staan geen plattegronden. Kies een plattegrond (PNG, JPG, PDF of DXF), een reservekopie (.json) of een opgeslagen plattegrondbestand (.html).', 'Oké', null); return; }
       const d = o.data, pn = o.naam || (d.settings && d.settings.bedrijf) || f.name.replace(/\.(html?|json)$/i, '').replace(/[_-]+/g, ' ');
       d.settings = d.settings || {}; if (!d.settings.bedrijf) d.settings.bedrijf = pn;
-      await Opslag.bewaar({id: Opslag.nieuwId(), naam: pn, adres: o.adres || '', gemaakt: new Date().toISOString(), data: d}); Opslag.vastzetten(); lijst(); return;
+      // de projectnaam uit de reservekopie blijft (schema 2: niet opnieuw vervangen door de bedrijfsnaam); een plan zonder status
+      // (uit de vorige versie) krijgt die uit wat het had
+      Revisie.migreer(d);
+      await Opslag.bewaar({id: Opslag.nieuwId(), naam: pn, adres: o.adres || '', gemaakt: new Date().toISOString(), schema: 2, data: d}); Opslag.vastzetten(); lijst(); return;
     }
     if (/\.(png|jpe?g|webp|gif|bmp|heic|pdf|dxf|dwg)$/.test(naam) || /^image\//.test(f.type) || f.type === 'application/pdf'){ nieuw(f); return; }
     await vraag('Dit bestandstype ken ik niet. Kies een foto of scan (PNG of JPG), een PDF of een DXF-tekening.', 'Oké', null);
