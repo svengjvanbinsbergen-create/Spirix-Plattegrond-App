@@ -1,0 +1,8 @@
+{
+  "name": "spirix-plattegrond-publiceren",
+  "private": true,
+  "description": "Alleen voor .github/workflows/publiceren.yml: wrangler op een vaste versie, geïnstalleerd met npm ci --ignore-scripts.",
+  "dependencies": {
+    "wrangler": "4.162.0"
+  }
+}

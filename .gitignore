@@ -1,3 +1,4 @@
 dist/
 *.tmp
 .DS_Store
+tools/publiceren/node_modules/
