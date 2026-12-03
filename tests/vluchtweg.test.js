@@ -81,19 +81,63 @@ const metRoutes = (pg, routes) => pg.evaluate(rs => { const p = DATA.parts[0], o
 
     console.log('== loopafstand langs de vluchtroute');
     x = await metRoutes(e, [[[400, 300], [400, 700], [1880, 700], [1880, 320]]]);
-    ok(x.loop && Math.abs(x.loop.m - 22.6) < 0.05 && x.loop.naar === 'Nooduitgang', 'een route: 22,6 m tot de nooduitgang (langs de knikpunten)', x.loop);
+    ok(x.loop && Math.abs(x.loop.m - 22.8) < 0.05 && x.loop.naar === 'Nooduitgang', 'een route: 22,8 m tot de nooduitgang (langs de knikpunten, en het laatste stukje van 0,2 m tot het symbool)', x.loop);
     x = await metRoutes(e, [[[400, 300], [400, 700]], [[200, 700], [1880, 700], [1880, 320]]]);
-    ok(x.loop && Math.abs(x.loop.m - 22.6) < 0.05, 'een zijtak die op de hoofdroute uitkomt: langs de hoofdroute verder (22,6 m)', x.loop);
+    ok(x.loop && Math.abs(x.loop.m - 22.8) < 0.05, 'een zijtak die op de hoofdroute uitkomt: langs de hoofdroute verder (22,8 m)', x.loop);
     x = await metRoutes(e, [[[400, 800], [400, 300], [450, 300], [450, 700], [1880, 700], [1880, 320]]]);
-    ok(x.loop && Math.abs(x.loop.m - 22.6) < 0.05, 'de route loopt langs "U bevindt zich hier": vanaf daar gerekend (22,6 m, niet de 5 m ervoor)', x.loop);
+    ok(x.loop && Math.abs(x.loop.m - 22.8) < 0.05, 'de route loopt langs "U bevindt zich hier": vanaf daar gerekend (22,8 m, niet de 5 m ervoor)', x.loop);
     x = await metRoutes(e, [[[400, 350], [400, 700], [1880, 700], [1880, 320]]]);
-    ok(x.loop && Math.abs(x.loop.m - 22.6) < 0.05, 'de route begint 0,5 m van "U bevindt zich hier": die 0,5 m telt mee (22,6 m)', x.loop);
+    ok(x.loop && Math.abs(x.loop.m - 22.8) < 0.05, 'de route begint 0,5 m van "U bevindt zich hier": die 0,5 m telt mee (22,8 m)', x.loop);
     x = await metRoutes(e, [[[400, 300], [400, 700], [1880, 700], [1880, 320]], [[400, 300], [1000, 300], [1700, 300], [1860, 300]]]);
-    ok(x.loop && Math.abs(x.loop.m - 14.6) < 0.05, 'twee routes: de kortste telt (14,6 m)', x.loop);
+    ok(x.loop && Math.abs(x.loop.m - 14.8) < 0.05, 'twee routes: de kortste telt (14,8 m)', x.loop);
     x = await metRoutes(e, [[[400, 300], [600, 300]]]);
     ok(x.loop === null, 'een route die nergens uitkomt: geen loopafstand', x.loop);
     x = await metRoutes(e, [[[400, 300], [400, 700], [900, 700]], [[900, 700], [400, 300]]]);
     ok(x.loop === null, 'twee routes in een kring: geen loopafstand (en geen eindeloze lus)', x.loop);
+
+    x = await metRoutes(e, [[[400, 300], [400, 700], [1300, 700]], [[1300, 700], [1200, 600]], [[1200, 600], [1300, 700]], [[1300, 700], [1880, 700], [1880, 320]]]);
+    ok(x.loop && Math.abs(x.loop.m - 22.8) < 0.05, 'een kringetje onderweg: de weg eromheen telt niet mee (22,8 m)', x.loop);
+
+    console.log('== muren: marge bij een deur, uitgang, muureinden, knooppunten');
+    x = await metRoutes(e, [[[400, 300], [990, 600], [1010, 600], [1880, 600], [1880, 320]]]);
+    ok(x.muur.length === 1, 'door de tussenmuur 45 cm boven de deur: punt', x);
+    x = await metRoutes(e, [[[400, 300], [990, 650], [1010, 650], [1880, 650], [1880, 320]]]);
+    ok(!x.muur.length, 'net naast de deurpost (5 cm boven de deur van 90 cm): geen punt (deur met 18 cm marge)', x);
+    x = await metRoutes(e, [[[1880, 300], [1960, 700], [1960, 960]]]);
+    ok(!x.muur.length, 'van de nooduitgang naar de verzamelplaats, door de buitenmuur 2,2 m van het symbool: geen punt (eerste stuk van de route bij de uitgang)', x);
+    x = await metRoutes(e, [[[1500, 500], [1960, 700], [1960, 960]]]);
+    ok(x.muur.length === 1, 'zelfde buitenmuur, maar de route begint niet bij de uitgang: punt', x);
+    // een binnenmuur 1 m voor de nooduitgang zonder deur: telt (de uitzondering geldt alleen de muur waar de uitgang in zit)
+    const binnen = await e.evaluate(() => { const p = DATA.parts[0], W = JSON.parse(JSON.stringify(p.walls)), oud = p.routes;
+      p.walls.nodes.push({ id: 'g', x: 1800, y: 100 }, { id: 'h', x: 1800, y: 900 }); p.walls.segs.push({ id: 's6', a: 'g', b: 'h', t: 12 });
+      p.routes = [{ id: 'tb', pts: [[1500, 300], [1880, 300]] }]; const uit = PLANCHECK.doorMuren(p).length; p.walls = W; p.routes = oud; return uit; });
+    ok(binnen === 1, 'een binnenmuur 1 m voor de nooduitgang, zonder deur: punt');
+    // muureinde en knooppunt
+    const knoop = await e.evaluate(() => { const p = DATA.parts[0], W = JSON.parse(JSON.stringify(p.walls)), oud = p.routes, uit = {};
+      p.walls.nodes.push({ id: 'k1', x: 600, y: 100 }, { id: 'k2', x: 600, y: 450 }, { id: 'k3', x: 600, y: 900 });
+      p.walls.segs.push({ id: 'k12', a: 'k1', b: 'k2', t: 12 });
+      p.routes = [{ id: 'te', pts: [[500, 350], [700, 550]] }]; uit.einde = PLANCHECK.doorMuren(p).length;      // precies door het vrije muureinde (600,450)
+      p.walls.segs.push({ id: 'k23', a: 'k2', b: 'k3', t: 12 }); uit.knoop = PLANCHECK.doorMuren(p).length;       // nu loopt de muur door: door het knooppunt
+      p.walls = W; p.routes = oud; return uit; });
+    ok(knoop.einde === 0, 'precies door een vrij muureinde: geen punt', knoop);
+    ok(knoop.knoop === 1, 'precies door het knooppunt van een doorlopende muur: punt', knoop);
+    // loopafstand niet door een muur naar een route
+    const achter = await e.evaluate(() => { const p = DATA.parts[0], oud = p.routes; p.routes = [{ id: 'ta', pts: [[1200, 300], [1880, 300]] }];
+      const a = PLANCHECK.loopafstand(p, { id: 'q', x: 900, y: 300 }); const b = PLANCHECK.loopafstand(p, { id: 'q', x: 1100, y: 300 }); p.routes = oud; return [a && a.m, b && Math.round(b.m * 100) / 100]; });
+    ok(achter[0] === null && achter[1] === 7.8, 'naar een route achter een muur zonder deur: geen loopafstand; aan dezelfde kant wel (7,8 m)', achter);
+
+    console.log('== snel, ook met veel losse stukjes route');
+    const snel = await e.evaluate(() => { const p = DATA.parts[0], oud = p.routes, uit = {};
+      p.routes = []; for (let i = 0; i < 40; i++) p.routes.push({ id: 'c' + i, pts: [[1020 + 21.5 * i, 300], [1020 + 21.5 * (i + 1), 300]] });
+      const o = { id: 'q', x: 1020, y: 300 }; let t0 = performance.now(), a = PLANCHECK.loopafstand(p, o); uit.stukken = [Math.round(performance.now() - t0), a && Math.round(a.m * 100) / 100];
+      p.routes = [{ id: 'm', pts: [[1000, 700], [1880, 700], [1880, 320]] }]; for (let i = 0; i < 12; i++){ const h = (i / 12) * Math.PI; p.routes.push({ id: 'h' + i, pts: [[1300 + Math.cos(h) * 200, 690 - Math.sin(h) * 200], [1300, 700]] }); }
+      t0 = performance.now(); a = PLANCHECK.loopafstand(p, { id: 'q', x: 1500, y: 680 }); uit.takken = [Math.round(performance.now() - t0), a && Math.round(a.m * 100) / 100];
+      p.routes = []; for (let i = 0; i < 300; i++) p.routes.push({ id: 'z' + i, pts: [[1020 + 2.8667 * i, 300], [1020 + 2.8667 * (i + 1), 300]] });
+      t0 = performance.now(); a = PLANCHECK.loopafstand(p, o); uit.veel = [Math.round(performance.now() - t0), a && Math.round(a.m * 100) / 100];
+      p.routes = oud; return uit; });
+    ok(snel.stukken[0] < 50 && snel.stukken[1] === 8.6, 'een gang in 40 stukjes: 8,6 m in minder dan 50 ms', snel.stukken);
+    ok(snel.takken[0] < 50 && snel.takken[1] > 0, '12 zijtakken die op één punt samenkomen: in minder dan 50 ms', snel.takken);
+    ok(snel.veel[0] < 500 && snel.veel[1] === 8.6, '300 stukjes route: nog steeds snel (harde grens aan het rekenwerk)', snel.veel);
 
     console.log('== in het paneel en in de plancheck');
     await e.evaluate(() => { setTool('select'); sel = ['o1']; renderProps(); render(); });

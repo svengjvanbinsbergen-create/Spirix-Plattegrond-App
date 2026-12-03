@@ -119,6 +119,12 @@ const naarKaart = (pg, x, y) => pg.evaluate(([x, y]) => { const m = mapCTM(), q 
       if (veld){ await e.tap(veld); await e.fill(veld, 'Kantine 1e'); await e.keyboard.press('Enter'); await e.waitForTimeout(200);
         ok(await e.evaluate(() => P().locations[0].name) === 'Kantine 1e', 'naam verbeterd', await e.evaluate(() => P().locations[0].name)); }
       if (shots) await e.screenshot({ path: path.join(shots, 'telefoon-eigenschappen.png') });
+      // het schermtoetsenbord (iOS: alleen de zichtbare viewport krimpt, 336 px toetsenbord): het blad schuift erboven, het veld blijft in beeld
+      const tb = await e.evaluate(() => { const f = [...document.querySelectorAll('#props input, #props select')].filter(i => i.offsetParent).at(-1); f.focus({ preventScroll: true });
+        WERKRUIMTE.blad({ offsetTop: 0, height: 844 - 336 }); const b = document.getElementById('props').getBoundingClientRect(), r = f.getBoundingClientRect();
+        const uit = { blad: [Math.round(b.top), Math.round(b.bottom)], veld: [Math.round(r.top), Math.round(r.bottom)] }; f.blur(); WERKRUIMTE.blad(); uit.terug = document.getElementById('props').style.bottom; return uit; });
+      ok(tb.blad[1] <= 844 - 336 + 1 && tb.blad[0] >= 0 && tb.veld[0] >= tb.blad[0] && tb.veld[1] <= tb.blad[1], 'toetsenbord open: het blad staat erboven en het veld waarin je typt is zichtbaar', tb);
+      ok(tb.terug === '0px' || tb.terug === '', 'toetsenbord dicht: het blad weer onderaan', tb.terug);
       await e.evaluate(() => Bewaren.nu());
       ok(await e.evaluate(async () => (await Opslag.lees('tab')).data.parts[0].locations[0].name) === 'Kantine 1e', 'bewaard');
       await ctx.close(); }

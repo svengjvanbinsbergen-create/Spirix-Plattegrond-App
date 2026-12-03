@@ -26,6 +26,7 @@ const WERKRUIMTE = (() => {
     body.classList.toggle(cls, aan); k.setAttribute('aria-expanded', String(aan));
     // de andere kant dicht als er geen plaats is voor allebei (telefoon en tablet staand)
     if (aan && window.innerWidth < 900) zet(kant === 'links' ? 'rechts' : 'links', false);
+    if (kant === 'rechts') try { blad(); } catch(e){}
   }
   const open = kant => body.classList.contains('toon-' + kant);
   kL.onclick = () => zet('links', !open('links'));
@@ -54,8 +55,23 @@ const WERKRUIMTE = (() => {
     kR.title = n ? `Eigenschappen (${n} geselecteerd)` : 'Eigenschappen';
   }
   try { const rp = renderProps; renderProps = function(){ const r = rp.apply(this, arguments); try { tel(); } catch(e){} return r; }; } catch(e){}   // eslint-disable-line no-global-assign
+  // telefoon: het toetsenbord schuift over het onderblad heen (iOS verkleint alleen de zichtbare viewport). Dan het blad boven het
+  // toetsenbord houden, niet hoger dan wat zichtbaar is, en het veld waarin je typt in beeld schuiven.
+  const telefoon = window.matchMedia ? window.matchMedia('(max-width: 600px)') : {matches: false};
+  function blad(vv){
+    vv = vv || window.visualViewport; if (!rechts) return;
+    if (!telefoon.matches || !open('rechts') || !vv){ rechts.style.bottom = ''; rechts.style.maxHeight = ''; return; }
+    const main = rechts.parentElement.getBoundingClientRect(), onder = Math.max(0, main.bottom - (vv.offsetTop + vv.height));
+    rechts.style.bottom = onder + 'px';
+    rechts.style.maxHeight = Math.max(140, vv.offsetTop + vv.height - onder - Math.max(main.top, vv.offsetTop) - 40) + 'px';
+    const f = document.activeElement;
+    if (f && rechts.contains(f) && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)){ const r = f.getBoundingClientRect(), b = rechts.getBoundingClientRect();
+      if (r.bottom > b.bottom - 8 || r.top < b.top + 8) rechts.scrollTop += r.top - b.top - Math.max(8, (b.height - r.height) / 3); }
+  }
+  if (window.visualViewport){ window.visualViewport.addEventListener('resize', () => blad()); window.visualViewport.addEventListener('scroll', () => blad()); }
+  if (rechts) rechts.addEventListener('focusin', () => setTimeout(() => blad(), 0));
   // Bekijken: geen panelen
   new MutationObserver(() => { if (VIEWMODE){ zet('links', false); zet('rechts', false); } }).observe(body, {attributes: true, attributeFilter: ['class']});
   tel();
-  return {zet, open, smal};
+  return {zet, open, smal, blad};
 })();
