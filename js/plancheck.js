@@ -15,6 +15,7 @@
 const PLANCHECK = (() => {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const BEGIN_M = 1;   // m: een route die zo dicht bij een uitgang begint, begint bij die uitgang (van de uitgang af = verkeerd om)
   const MIN_SYMBOOL = 7, MIN_TEKST = 3;   // mm op papier: advies (veelgebruikte ondergrens voor herkenbare veiligheidssymbolen)
   const UIT = ['nooduitgang', 'uitgang'], BLUS = ['brandblusser', 'co2', 'slanghaspel', 'blusdeken'], MELD = ['brandmelder', 'bhv_knop'];
   const heeft = (p, l) => (p.symbols || []).some(s => l.includes(s.t));
@@ -51,17 +52,18 @@ const PLANCHECK = (() => {
         // het routenet als geheel: een route is goed als je, de pijlen volgend, bij een uitgang of verzamelplaats komt,
         // of uitkomt op een andere route die dat doet (een zijtak). Verkeerd om: loopt dood én begint bij een uitgang.
         const doelen = (p.symbols || []).filter(s => UIT.includes(s.t) || s.t === 'verzamelplaats'), deuren = doelen.filter(s => UIT.includes(s.t));
-        const dicht = 3 / mpp, aan = 1 / mpp;   // binnen 3 m van een uitgang; een zijtak sluit aan binnen 1 m van een andere route
+        // eind: binnen 3 m van een uitgang of verzamelplaats; een zijtak sluit aan binnen 1 m van een andere route;
+        // "begint bij een uitgang": binnen BEGIN_M. Eén grens voor beide regels hieronder (zijtak en verkeerd om).
+        const dicht = 3 / mpp, aan = 1 / mpp, begin = BEGIN_M / mpp;
         const bij = (q, l) => l.some(d => Math.hypot(q[0] - d.x, q[1] - d.y) <= dicht);
-        // een zijtak die vlak bij een uitgang (≤ 1 m) begint en op een andere route uitkomt, loopt van de uitgang af: verkeerd om
-        const bijDeur = q => deuren.some(d => Math.hypot(q[0] - d.x, q[1] - d.y) <= aan);
+        const bijDeur = q => deuren.some(d => Math.hypot(q[0] - d.x, q[1] - d.y) <= begin);
         // eenmaal uitrekenen wie op wie uitkomt, dan vanaf de routes die bij een doel eindigen terug het net in (ook bij honderden routes snel)
         const toevoer = new Map(r.map(y => [y, []]));
         for (const x of r) if (!bijDeur(x.pts[0])) for (const y of r) if (y !== x && afstand(x.pts.at(-1), y.pts) <= aan) toevoer.get(y).push(x);
         const goed = new Set(r.filter(x => bij(x.pts.at(-1), doelen))), rij = [...goed];
         while (rij.length) for (const x of toevoer.get(rij.pop())) if (!goed.has(x)){ goed.add(x); rij.push(x); }
         const fout = deuren.length ? r.filter(x => !goed.has(x)) : [];
-        const om = fout.filter(x => bij(x.pts[0], deuren)), los = fout.filter(x => !om.includes(x));
+        const om = fout.filter(x => bijDeur(x.pts[0])), los = fout.filter(x => !om.includes(x));
         if (om.length) uit.push({ernst: 'fout', deel: i, ids: om.map(x => x.id), omdraaien: true, tekst: `${nm}: ${om.length === 1 ? 'een vluchtroute loopt' : om.length + ' vluchtroutes lopen'} de verkeerde kant op (de pijlen wijzen van de uitgang af).`, wat: 'Draai de richting om: de pijlen moeten naar de uitgang wijzen.'});
         if (los.length) uit.push({ernst: 'let', deel: i, ids: los.map(x => x.id), tekst: `${nm}: ${los.length === 1 ? 'een vluchtroute komt' : los.length + ' vluchtroutes komen'} niet uit bij een (nood)uitgang.`, wat: 'Laat elke route eindigen bij een Nooduitgang, Uitgang of de verzamelplaats, of laat hem aansluiten op een andere vluchtroute.'});
       }
