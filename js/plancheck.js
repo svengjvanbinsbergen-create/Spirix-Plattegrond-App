@@ -15,6 +15,7 @@
 const PLANCHECK = (() => {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const OM_M = 3;      // m: een route die zo dicht bij een uitgang begint en niet goed uitkomt, loopt verkeerd om
   const BEGIN_M = 1;   // m: een route die zo dicht bij een uitgang begint, begint bij die uitgang (van de uitgang af = verkeerd om)
   const MIN_SYMBOOL = 7, MIN_TEKST = 3;   // mm op papier: advies (veelgebruikte ondergrens voor herkenbare veiligheidssymbolen)
   const UIT = ['nooduitgang', 'uitgang'], BLUS = ['brandblusser', 'co2', 'slanghaspel', 'blusdeken'], MELD = ['brandmelder', 'bhv_knop'];
@@ -50,20 +51,23 @@ const PLANCHECK = (() => {
       if (!r.length) uit.push({ernst: 'fout', deel: i, voorstel: (p.locations || [])[0] && p.locations[0].id, tekst: `${nm}: geen vluchtroute getekend.`, wat: 'Teken met Vluchtroute (R) de route in de looprichting naar de uitgang.'});
       else {
         // het routenet als geheel: een route is goed als je, de pijlen volgend, bij een uitgang of verzamelplaats komt,
-        // of uitkomt op een andere route die dat doet (een zijtak). Verkeerd om: loopt dood én begint bij een uitgang.
+        // of uitkomt op een andere route die dat doet (een zijtak). Elke goede route weet bij welk doel hij uitkomt.
+        // Een zijtak telt niet als hij vlak bij een uitgang begint (≤ BEGIN_M), of binnen OM_M begint bij precies de uitgang
+        // waar zijn vervolg naartoe gaat: dan loopt hij van die uitgang af en via de andere route terug, dus verkeerd om.
+        // Verkeerd om (fout): niet goed en begint binnen OM_M van een uitgang. Anders: komt niet uit bij een uitgang.
         const doelen = (p.symbols || []).filter(s => UIT.includes(s.t) || s.t === 'verzamelplaats'), deuren = doelen.filter(s => UIT.includes(s.t));
-        // eind: binnen 3 m van een uitgang of verzamelplaats; een zijtak sluit aan binnen 1 m van een andere route;
-        // "begint bij een uitgang": binnen BEGIN_M. Eén grens voor beide regels hieronder (zijtak en verkeerd om).
-        const dicht = 3 / mpp, aan = 1 / mpp, begin = BEGIN_M / mpp;
-        const bij = (q, l) => l.some(d => Math.hypot(q[0] - d.x, q[1] - d.y) <= dicht);
-        const bijDeur = q => deuren.some(d => Math.hypot(q[0] - d.x, q[1] - d.y) <= begin);
+        const dicht = 3 / mpp, aan = 1 / mpp, begin = BEGIN_M / mpp, omGrens = OM_M / mpp;
+        const naast = (q, l, max) => { let b = null, bd = max; for (const d of l){ const a = Math.hypot(q[0] - d.x, q[1] - d.y); if (a <= bd){ b = d; bd = a; } } return b; };
+        const bijDeur = q => !!naast(q, deuren, begin);
         // eenmaal uitrekenen wie op wie uitkomt, dan vanaf de routes die bij een doel eindigen terug het net in (ook bij honderden routes snel)
         const toevoer = new Map(r.map(y => [y, []]));
         for (const x of r) if (!bijDeur(x.pts[0])) for (const y of r) if (y !== x && afstand(x.pts.at(-1), y.pts) <= aan) toevoer.get(y).push(x);
-        const goed = new Set(r.filter(x => bij(x.pts.at(-1), doelen))), rij = [...goed];
-        while (rij.length) for (const x of toevoer.get(rij.pop())) if (!goed.has(x)){ goed.add(x); rij.push(x); }
+        const doel = new Map(); for (const x of r){ const d = naast(x.pts.at(-1), doelen, dicht); if (d) doel.set(x, d); }
+        const goed = new Set(doel.keys()), rij = [...goed];
+        while (rij.length){ const y = rij.pop();
+          for (const x of toevoer.get(y)) if (!goed.has(x) && naast(x.pts[0], deuren, omGrens) !== doel.get(y)){ goed.add(x); doel.set(x, doel.get(y)); rij.push(x); } }
         const fout = deuren.length ? r.filter(x => !goed.has(x)) : [];
-        const om = fout.filter(x => bijDeur(x.pts[0])), los = fout.filter(x => !om.includes(x));
+        const om = fout.filter(x => !!naast(x.pts[0], deuren, omGrens)), los = fout.filter(x => !om.includes(x));
         if (om.length) uit.push({ernst: 'fout', deel: i, ids: om.map(x => x.id), omdraaien: true, tekst: `${nm}: ${om.length === 1 ? 'een vluchtroute loopt' : om.length + ' vluchtroutes lopen'} de verkeerde kant op (de pijlen wijzen van de uitgang af).`, wat: 'Draai de richting om: de pijlen moeten naar de uitgang wijzen.'});
         if (los.length) uit.push({ernst: 'let', deel: i, ids: los.map(x => x.id), tekst: `${nm}: ${los.length === 1 ? 'een vluchtroute komt' : los.length + ' vluchtroutes komen'} niet uit bij een (nood)uitgang.`, wat: 'Laat elke route eindigen bij een Nooduitgang, Uitgang of de verzamelplaats, of laat hem aansluiten op een andere vluchtroute.'});
       }
@@ -136,7 +140,7 @@ const PLANCHECK = (() => {
   }
   function lijstHTML(l){
     if (!l.length) return '<p class="pc-ok">✓ Alles wat de plancheck kent, staat erop: nooduitgang, vluchtroutes vanaf elke "U bevindt zich hier", blusmiddelen, melders, verzamelplaats, legenda, noordpijl, revisiedatum en leesbare symbolen.</p>';
-    return `<ul class="pc-lijst">${l.map((x, i) => `<li class="${x.ernst}"><span class="pc-ic" aria-hidden="true">${x.ernst === 'fout' ? '!' : 'i'}</span><div><b>${esc(x.tekst)}</b><small>${esc(x.wat)}</small></div><span class="pc-kn">${x.voorstel && typeof ROUTEVOORSTEL !== 'undefined' ? `<button class="btn" type="button" data-pcr="${i}">Route voorstellen</button>` : ''}${x.omdraaien ? `<button class="btn" type="button" data-pco="${i}">Richting omdraaien</button>` : ''}${x.blad ? `<button class="btn" type="button" data-pcb="${i}">Indeling</button>` : x.deel >= 0 ? `<button class="btn" type="button" data-pc="${i}">Laat zien</button>` : ''}</span></li>`).join('')}</ul>`;
+    return `<ul class="pc-lijst">${l.map((x, i) => `<li class="${x.ernst}"><span class="pc-ic" aria-hidden="true">${x.ernst === 'fout' ? '!' : 'i'}</span><div><b>${esc(x.tekst)}</b><small>${esc(x.wat)}</small></div><span class="pc-kn">${x.voorstel && typeof ROUTEVOORSTEL !== 'undefined' ? `<button class="btn" type="button" data-pcr="${i}">Route voorstellen</button>` : ''}${x.omdraaien && !(typeof VIEWMODE !== 'undefined' && VIEWMODE) ? `<button class="btn" type="button" data-pco="${i}">Richting omdraaien</button>` : ''}${x.blad ? `<button class="btn" type="button" data-pcb="${i}">Indeling</button>` : x.deel >= 0 ? `<button class="btn" type="button" data-pc="${i}">Laat zien</button>` : ''}</span></li>`).join('')}</ul>`;
   }
   // venster met de punten; bij afdrukken met de keuze "Toch afdrukken"
   function venster(afdrukken){
@@ -154,7 +158,7 @@ const PLANCHECK = (() => {
       d.oncancel = () => klaar(false);
       d.querySelectorAll('[data-pc]').forEach(x => x.onclick = () => { klaar(false); laatZien(l[+x.dataset.pc]); });
       // de routes omdraaien (één stap in Ongedaan maken), daarna de lijst opnieuw
-      d.querySelectorAll('[data-pco]').forEach(x => x.onclick = () => { const it = l[+x.dataset.pco], p = DATA.parts[it.deel]; pushUndo(); if (BLAD.merkStap) BLAD.merkStap();
+      d.querySelectorAll('[data-pco]').forEach(x => x.onclick = () => { const it = l[+x.dataset.pco], p = DATA.parts[it.deel]; if (typeof VIEWMODE !== 'undefined' && VIEWMODE) return; pushUndo(); if (BLAD.merkStap) BLAD.merkStap();
         for (const r of p.routes || []) if (it.ids.includes(r.id)) r.pts.reverse();
         markDirty(); try { renderPrint(); } catch(e){}   // eslint-disable-line no-undef
         d.oncancel = null; d.close(); venster(afdrukken).then(res); });

@@ -42,8 +42,13 @@ async function zaai(ctx, basis){
     d3.locations = [{ id: 'o3', name: 'Kantine', x: 400, y: 500, rot: 0, lab: 'onder' }];
     d3.symbols = ['nooduitgang', 'uitgang', 'verzamelplaats', 'noodontgrendeling', 'brandblusser', 'co2', 'slanghaspel', 'blusdeken', 'brandmelder', 'ehbo', 'aed', 'oogdouche', 'douche', 'brancard', 'afsluiter_gas', 'afsluiter_water', 'elektra', 'bhv_knop'].map((t, i) => ({ id: 'v' + i, t, x: 200 + i * 60, y: 300 }));
     d3.routes = [{ id: 'rv', pts: [[420, 500], [220, 320]] }];
-    const c3 = leegProjectData('Veel BV', 'Weg 3'); c3.parts = [d3]; c3.settings.engels = true;
+    const d4 = nieuwDeel({ id: 'dw', name: 'Kantoor', w: 1600, h: 1000, ulAlpha: false, rev: '01-12-2026' }); muren(d4);
+    d4.locations = [{ id: 'o4', name: 'Gang', x: 400, y: 500, rot: 0, lab: 'onder' }]; d4.symbols = [{ id: 'w1', t: 'nooduitgang', x: 1500, y: 500 }]; d4.routes = [{ id: 'rw', pts: [[420, 500], [1480, 500]] }];
+    const c3 = leegProjectData('Veel BV', 'Weg 3'); c3.parts = [d3, d4]; c3.settings.engels = true;
     await Opslag.bewaar({ id: 'veel', schema: 2, naam: 'Veel BV', adres: '', gemaakt: new Date().toISOString(), data: c3 });
+    // vastgesteld op het startscherm (daar wordt de legenda niet gemeten): vastleggen bij het eerste openen
+    const c4 = JSON.parse(JSON.stringify(c3)); Revisie.kies(c4, { vast: true, datum: '2026-12-01', versie: 1, door: 'QHSE' });
+    await Opslag.bewaar({ id: 'veelstart', schema: 2, naam: 'Veel BV', adres: '', gemaakt: new Date().toISOString(), data: c4 });
     await Opslag.bewaar({ id: 'compleet', schema: 2, naam: 'Compleet BV', adres: '', gemaakt: new Date().toISOString(), data: b });
   });
   await pg.close();
@@ -135,6 +140,10 @@ async function open(ctx, basis, id, fouten){
     pnt = await e.evaluate(() => PLANCHECK.punten());
     ok(pnt.some(x => x.omdraaien && x.ids.includes('rd')), 'route vanaf de uitgang die op een andere route uitkomt: verkeerd om', pnt.map(x => x.tekst + ' ' + (x.ids || '')));
     await e.evaluate(() => { P().routes = P().routes.filter(r => r.id !== 'rd'); });
+    // een zijtak die 1–3 m van een uitgang begint en via een andere route naar diezelfde uitgang terugloopt: verkeerd om
+    const rev = await e.evaluate(() => { const p = P(), m = p.scale || guessMpx(p), u = p.symbols.find(s => s.id === 'u1'), d = 2 / m;
+      p.routes.push({ id: 're', pts: [[u.x - d, u.y + d * 0.2], [1205, 303]] }); renderPrint(); const pnt = PLANCHECK.punten(); p.routes = p.routes.filter(r => r.id !== 're'); return pnt.filter(x => x.ids && x.ids.includes('re')).map(x => x.omdraaien ? 'om' : 'los'); });
+    ok(rev.join() === 'om', 'zijtak die 2 m van de uitgang begint en terug naar die uitgang loopt: verkeerd om', rev);
     await e.evaluate(() => { const p = P(); p.symbols = p.symbols.filter(s => !['vz', 'u2'].includes(s.id)); p.routes = p.routes.filter(r => !['ra', 'rb', 'rc'].includes(r.id)); markDirty(); });
     // Ctrl+Z in het afdrukscherm na "Richting omdraaien"
     await e.evaluate(() => { P().routes.push({ id: 'r6', pts: [[1480, 480], [1000, 200]] }); markDirty(); openPrint('part'); }); await e.waitForTimeout(150);
@@ -221,17 +230,23 @@ async function open(ctx, basis, id, fouten){
     await e.evaluate(() => document.activeElement.blur()); await e.keyboard.press('Control+z'); await e.waitForTimeout(200); t = await blad();
     ok(!/EVACUATION PLAN/.test(t) && await e.evaluate(() => !DATA.settings.engels && Revisie.van(DATA.settings).status === 'vastgesteld'), 'Ctrl+Z: weer alleen Nederlands, weer Vastgesteld', { ov });
     await e.close();
-    console.log('== vaststellen legt de passend gemaakte legenda vast');
+    console.log('== vaststellen legt de passend gemaakte legenda per gebouwdeel vast');
     e = await open(ctx, srv.basis, 'veel', pfout);
-    const leg = () => e.evaluate(() => ({ stijl: document.querySelector('#pvPages .page .bk-leg').getAttribute('style'), b: (({ kolommen, grootte }) => ({ kolommen, grootte }))(DATA.settings.blad.ontr.blokken.find(b => b.type === 'legenda')) }));
+    const leg = () => e.evaluate(async () => { openPrint('all'); await new Promise(r => setTimeout(r, 200)); const b = DATA.settings.blad.ontr.blokken.find(b => b.type === 'legenda');
+      return { stijl: [...document.querySelectorAll('#pvPages .page .bk-leg')].map(x => x.getAttribute('style')), b: { kolommen: b.kolommen, grootte: b.grootte, vast: b.vast } }; });
     const voor = await leg();
     await e.evaluate(() => closePrint()); await e.click('#statusKnop'); await e.check('#dlgStatusEd input[value=vastgesteld]'); await e.fill('#seDoor', 'QHSE'); await e.click('#seKnop'); await e.waitForTimeout(200);
-    await e.evaluate(() => openPrint('part')); await e.waitForTimeout(200);
     const na = await leg(), st = await e.evaluate(() => Revisie.van(DATA.settings).status);
-    ok(voor.b.kolommen === 5 && voor.b.grootte === 3.5 && na.stijl === voor.stijl && (na.b.kolommen !== 5 || na.b.grootte !== 3.5) && st === 'vastgesteld', 'Vaststellen: kolommen en lettergrootte van de legenda in de indeling, blad blijft gelijk, status vastgesteld', { voor, na, st });
+    ok(voor.stijl.length === 2 && voor.stijl[0] !== voor.stijl[1], 'concept: de legenda past zich per gebouwdeel aan (19 soorten vs. 1)', voor);
+    ok(st === 'vastgesteld' && JSON.stringify(na.stijl) === JSON.stringify(voor.stijl) && na.b.kolommen === 5 && na.b.grootte === 3.5 && na.b.vast && na.b.vast.dv && !na.b.vast.dw,
+      'Vaststellen: per gebouwdeel vastgelegd (alleen waar het afwijkt), elk blad precies zoals bekeken', { voor, na, st });
     ok(await e.evaluate(() => { const r = DATA.settings.revisie; return r.hash === Revisie.hash(DATA); }), 'de vastgelegde legenda zit in de vingerafdruk');
     await e.evaluate(() => { document.activeElement.blur(); closePrint(); }); await e.keyboard.press('Control+z'); await e.waitForTimeout(200);
-    ok(await e.evaluate(() => { const b = DATA.settings.blad.ontr.blokken.find(b => b.type === 'legenda'); return b.kolommen === 5 && b.grootte === 3.5 && Revisie.van(DATA.settings).status === 'concept'; }), 'Ctrl+Z: legenda-instelling en status samen terug');
+    ok(await e.evaluate(() => { const b = DATA.settings.blad.ontr.blokken.find(b => b.type === 'legenda'); return !b.vast && Revisie.van(DATA.settings).status === 'concept'; }), 'Ctrl+Z: vastlegging en status samen terug');
+    await e.close();
+    e = await open(ctx, srv.basis, 'veelstart', pfout);
+    const vs = await e.evaluate(() => { const b = DATA.settings.blad.ontr.blokken.find(b => b.type === 'legenda'); return { vast: b.vast, status: Revisie.van(DATA.settings).status, hash: DATA.settings.revisie.hash === Revisie.hash(DATA) }; });
+    ok(vs.status === 'vastgesteld' && vs.hash && vs.vast && vs.vast.dv && !vs.vast.dw, 'vastgesteld op het startscherm: legenda bij het openen vastgelegd, blijft vastgesteld', vs);
     await e.close();
     ok(pfout.length === 0, 'geen fouten in de pagina', pfout);
   } finally { await br.close(); srv.stop(); }
