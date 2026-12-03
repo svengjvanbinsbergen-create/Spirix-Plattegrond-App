@@ -33,20 +33,24 @@ const PLANCHECK = (() => {
 
   /* ---------- vluchtroute door een muur ----------
      Een route die een getekende muur kruist waar geen deuropening is (een raam telt als muur). Een deur telt met DEUR_M marge
-     aan elke kant (een route die net naast de deurpost getekend is, loopt door de deur). Uitzondering: de muur waar een
-     (nood)uitgang in zit (de muur die het dichtst bij het symbool ligt, hooguit UITMUUR_M ervan): daar staat vaak alleen het symbool
-     en geen getekende deur. Die muur mag worden gekruist binnen UIT_M van het symbool, en door het eerste of laatste stuk van een
-     route die bij die uitgang begint of eindigt (bijvoorbeeld van de nooduitgang naar de verzamelplaats). Een andere muur vlak
-     bij de uitgang telt gewoon. Een route die alleen een muureinde raakt, kruist niet; door een knooppunt van muren heen wel,
-     als er aan beide kanten van de route muur zit. Geeft per route de kruisingen. */
-  const UIT_M = 1.2, DEUR_M = 0.18, UITMUUR_M = 0.6, EPS = 1e-6;
+     aan elke kant, ook voorbij een knooppunt op de muur die in het verlengde doorloopt (een route die net naast de deurpost
+     getekend is, loopt door de deur).
+     Uitzondering, bij een (nood)uitgang: daar staat vaak alleen het symbool en geen getekende deur. Een muur mag worden gekruist
+     als hij hooguit UITMUUR_M van het uitgangssymbool ligt, de kruising hooguit UITKRUIS_M van het symbool, en de route van de kant
+     van het symbool komt (naar buiten: het symbool hangt binnen of op de muur). Elke muur die zo dicht bij het symbool ligt telt,
+     niet alleen de dichtstbijzijnde (een uitgang in een hoek). Een tussenmuur vóór de uitgang (de route kruist hem en komt pas
+     daarna bij het symbool) telt gewoon.
+     Een route die alleen een muureinde raakt, kruist niet; door een knooppunt van een doorlopende muur wel, als er aan beide
+     kanten van de route muur zit. Geeft per route de kruisingen. */
+  const DEUR_M = 0.18, UITMUUR_M = 1.5, UITKRUIS_M = 2, OPMUUR_M = 0.15, EPS = 1e-6;
   function snijpunt(a, b, c, d){
     const r = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], n = r[0] * q[1] - r[1] * q[0]; if (Math.abs(n) < 1e-9) return null;
     const w = [c[0] - a[0], c[1] - a[1]], t = (w[0] * q[1] - w[1] * q[0]) / n, u = (w[0] * r[1] - w[1] * r[0]) / n;
     return t > EPS && t < 1 - EPS && u > -EPS && u < 1 + EPS ? {t, u, x: a[0] + t * r[0], y: a[1] + t * r[1]} : null;
   }
   const lijnAfstand = (q, A, B) => { const dx = B[0] - A[0], dy = B[1] - A[1], L = dx*dx + dy*dy, t = L ? Math.max(0, Math.min(1, ((q[0] - A[0])*dx + (q[1] - A[1])*dy) / L)) : 0; return Math.hypot(q[0] - A[0] - t*dx, q[1] - A[1] - t*dy); };
-  // de muren van een gebouwdeel, met deuropeningen als stukken langs de muur (fractie), en per uitgang de muur waar hij in zit
+  const kantVan = (q, A, B) => (B[0] - A[0]) * (q[1] - A[1]) - (B[1] - A[1]) * (q[0] - A[0]);
+  // de muren van een gebouwdeel, met deuropeningen als stukken langs de muur (fractie)
   function murenVan(p){
     const W = p.walls; if (!W || !Array.isArray(W.segs) || !W.segs.length || typeof nmap !== 'function') return null;   // eslint-disable-line no-undef
     const N = nmap(W), mpp = mPerPx(p), marge = DEUR_M / mpp;   // eslint-disable-line no-undef
@@ -54,8 +58,13 @@ const PLANCHECK = (() => {
       const gaten = (p.openings || []).filter(o => o.seg === sg.id && o.t !== 'raam').map(o => [(o.pos * L - o.w / 2 - marge) / L, (o.pos * L + o.w / 2 + marge) / L]);
       return {id: sg.id, a: sg.a, b: sg.b, A: [A.x, A.y], B: [B.x, B.y], L, gaten}; }).filter(Boolean);
     const perKnoop = new Map(); for (const m of muren) for (const k of [m.a, m.b]){ if (!perKnoop.has(k)) perKnoop.set(k, []); perKnoop.get(k).push(m); }
-    const uitgangen = (p.symbols || []).filter(s => UIT.includes(s.t)).map(s => { const q = [s.x, s.y], ds = muren.map(m => lijnAfstand(q, m.A, m.B)), min = Math.min(Infinity, ...ds);
-      return {s, q, muren: new Set(min * mpp <= UITMUUR_M ? muren.filter((m, i) => ds[i] <= min + 0.05 / mpp).map(m => m.id) : [])}; });
+    // een deur(marge) die voorbij een knooppunt uitsteekt, loopt door op de muur in het verlengde (binnen 5°)
+    const richting = (m, k) => { const [P0, P1] = m.a === k ? [m.A, m.B] : [m.B, m.A]; return [(P1[0] - P0[0]) / m.L, (P1[1] - P0[1]) / m.L]; };
+    for (const m of muren) for (const [g0, g1] of m.gaten.slice()) for (const [k, over] of [[m.a, -g0], [m.b, g1 - 1]]){
+      if (!(over > 0)) continue; const r0 = richting(m, k);
+      for (const v of perKnoop.get(k) || []){ if (v === m) continue; const r1 = richting(v, k); if (r0[0] * r1[0] + r0[1] * r1[1] > -Math.cos(5 * Math.PI / 180)) continue;   // tegenovergesteld = in het verlengde
+        const f = over * m.L / v.L; v.gaten.push(v.a === k ? [-1, f] : [1 - f, 2]); } }
+    const uitgangen = (p.symbols || []).filter(s => UIT.includes(s.t)).map(s => ({s, q: [s.x, s.y]}));
     return {muren, perKnoop, uitgangen, mpp};
   }
   const inDeur = (m, u) => m.gaten.some(([g0, g1]) => u >= g0 && u <= g1);
@@ -77,18 +86,22 @@ const PLANCHECK = (() => {
     }
     return uit;
   }
+  // mag deze kruising (van stuk a-b door muur m in punt k) omdat er een uitgang is?
+  function bijUitgang(M, a, k){
+    const m = k.m;
+    return M.uitgangen.some(u => {
+      if (lijnAfstand(u.q, m.A, m.B) * M.mpp > UITMUUR_M || Math.hypot(k.x - u.q[0], k.y - u.q[1]) * M.mpp > UITKRUIS_M) return false;
+      // het symbool hangt op de muur, of aan de kant waar de route vandaan komt (de route gaat van het symbool af naar buiten)
+      const ks = kantVan(u.q, m.A, m.B), ka = kantVan(a, m.A, m.B);
+      return Math.abs(ks) / m.L * M.mpp <= OPMUUR_M || Math.sign(ks) === Math.sign(ka);
+    });
+  }
   function doorMuren(p){
     const M = murenVan(p); if (!M) return [];
-    const uit = [], dicht = 3 / M.mpp;
+    const uit = [];
     for (const r of routes(p)){
-      const hier = [], n = r.pts.length;
-      // bij welke uitgang begint of eindigt deze route?
-      const bijBegin = M.uitgangen.filter(u => Math.hypot(r.pts[0][0] - u.q[0], r.pts[0][1] - u.q[1]) <= dicht), bijEind = M.uitgangen.filter(u => Math.hypot(r.pts[n - 1][0] - u.q[0], r.pts[n - 1][1] - u.q[1]) <= dicht);
-      for (let i = 0; i + 1 < n; i++) for (const k of kruisingen(M, r.pts[i], r.pts[i + 1])){
-        const mag = M.uitgangen.some(u => u.muren.has(k.m.id) && Math.hypot(k.x - u.q[0], k.y - u.q[1]) * M.mpp <= UIT_M)
-          || (i === 0 && bijBegin.some(u => u.muren.has(k.m.id))) || (i === n - 2 && bijEind.some(u => u.muren.has(k.m.id)));
-        if (!mag) hier.push({x: k.x, y: k.y});
-      }
+      const hier = [];
+      for (let i = 0; i + 1 < r.pts.length; i++) for (const k of kruisingen(M, r.pts[i], r.pts[i + 1])) if (!bijUitgang(M, r.pts[i], k)) hier.push({x: k.x, y: k.y});
       if (hier.length) uit.push({r, waar: hier});
     }
     return uit;
@@ -98,53 +111,72 @@ const PLANCHECK = (() => {
      Van "U bevindt zich hier" naar een punt op een route (hooguit 8 m, en niet door een muur), dan in de looprichting langs de
      route; bij het eind over op een route die daar aansluit (binnen 1 m), tot een (nood)uitgang of de verzamelplaats (eind
      binnen 3 m; het laatste stukje tot het symbool telt mee). De kortste weg telt: Dijkstra over een netwerk van punten op de
-     routes (begin, knikpunten, aansluitingen, eind), met de looprichting als richting. Met een harde grens aan het rekenwerk,
-     zodat ook een plan met honderden losse stukjes route het tabblad nooit laat hangen.
-     Geeft {m, doel, naar, geschat} (m in meter) of null als je langs de routes nergens uitkomt. */
-  const MAX_STAPPEN = 2e6;
-  function projectie(q, pts){
-    let best = {d: Infinity, i: 0, t: 0};
-    for (let i = 0; i + 1 < pts.length; i++){ const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], L = dx*dx + dy*dy;
-      const t = L ? Math.max(0, Math.min(1, ((q[0] - a[0])*dx + (q[1] - a[1])*dy) / L)) : 0, d = Math.hypot(q[0] - a[0] - t*dx, q[1] - a[1] - t*dy);
-      if (d < best.d) best = {d, i, t}; }
-    return best;
-  }
-  function loopafstand(p, o){
-    const r = routes(p), mpp = mPerPx(p); if (!r.length || !o) return null;
-    const M = murenVan(p), doorMuur = (a, b) => !!M && kruisingen(M, a, b).length > 0;
-    const doelen = (p.symbols || []).filter(s => UIT.includes(s.t) || s.t === 'verzamelplaats');
+     routes (aansluitingen en eindpunten), met de looprichting als richting.
+     Het netwerk wordt per gebouwdeel één keer gebouwd (met een raster, zodat aansluitingen zoeken niet kwadratisch is) en bewaard
+     zolang routes, symbolen, muren en schaal niet veranderen; per ophanglocatie is het dan alleen nog Dijkstra. Een harde grens aan
+     het rekenwerk: daarboven {teGroot: true} ("Loopafstand niet berekend: plan te groot") in plaats van een hangend tabblad.
+     Geeft {m, doel, naar, geschat}, {teGroot: true}, of null als je langs de routes nergens uitkomt. */
+  const MAX_STAPPEN = 3e6, NETTEN = new WeakMap();
+  function segProj(q, a, b){ const dx = b[0] - a[0], dy = b[1] - a[1], L = dx*dx + dy*dy, t = L ? Math.max(0, Math.min(1, ((q[0] - a[0])*dx + (q[1] - a[1])*dy) / L)) : 0; return {t, d: Math.hypot(q[0] - a[0] - t*dx, q[1] - a[1] - t*dy)}; }
+  function netwerk(p){
+    const r = routes(p), mpp = mPerPx(p);
+    const sleutel = JSON.stringify([mpp, p.routes, p.symbols, p.walls, p.openings]);
+    const oud = NETTEN.get(p); if (oud && oud.sleutel === sleutel) return oud;
     let stappen = 0; const op = n => (stappen += n) <= MAX_STAPPEN;
-    // per route: lengte tot elk knikpunt (s), en de punten op de route waar je instapt (positie s, knoop)
-    const info = r.map(x => { const s = [0]; for (let k = 1; k < x.pts.length; k++) s.push(s[k - 1] + Math.hypot(x.pts[k][0] - x.pts[k - 1][0], x.pts[k][1] - x.pts[k - 1][1])); return {x, s, in: []}; });
-    const knopen = [];   // knoop = {buren: [[knoop, kosten]], doel?}
-    const knoop = () => { const k = {id: knopen.length, buren: [], klaar: 0, doel: null}; knopen.push(k); return k; };
-    const bron = knoop();
+    const net = {sleutel, mpp, teGroot: false, M: murenVan(p), info: [], knopen: []};
+    NETTEN.set(p, net);
+    // raster met de stukken van alle routes (cel ±1 m, groter op een groot gebouwdeel)
+    const cel = Math.max(1 / mpp, Math.sqrt((p.w || 1000) * (p.h || 1000) / 2e5)), rooster = new Map(), sl = (i, j) => i * 100003 + j;
+    const info = net.info = r.map(x => { const s = [0]; for (let k = 1; k < x.pts.length; k++) s.push(s[k - 1] + Math.hypot(x.pts[k][0] - x.pts[k - 1][0], x.pts[k][1] - x.pts[k - 1][1])); return {x, s, in: []}; });
+    for (let xi = 0; xi < info.length; xi++){ const pts = info[xi].x.pts;
+      for (let k = 0; k + 1 < pts.length; k++){ const i0 = Math.floor(Math.min(pts[k][0], pts[k + 1][0]) / cel), i1 = Math.floor(Math.max(pts[k][0], pts[k + 1][0]) / cel), j0 = Math.floor(Math.min(pts[k][1], pts[k + 1][1]) / cel), j1 = Math.floor(Math.max(pts[k][1], pts[k + 1][1]) / cel);
+        if (!op((i1 - i0 + 1) * (j1 - j0 + 1))){ net.teGroot = true; return net; }
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++){ const c = sl(i, j); let l = rooster.get(c); if (!l) rooster.set(c, l = []); l.push(xi, k); } } }
+    // per route het dichtstbijzijnde punt binnen straal (px) rond q: Map(route -> {i, t, d})
+    net.dichtbij = (q, straal) => { const uit = new Map(), n = Math.ceil(straal / cel), ci = Math.floor(q[0] / cel), cj = Math.floor(q[1] / cel);
+      for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++){ const l = rooster.get(sl(i, j)); if (!l) continue; if (!op(l.length)) return null;
+        for (let z = 0; z < l.length; z += 2){ const xi = l[z], k = l[z + 1], pts = info[xi].x.pts, pr = segProj(q, pts[k], pts[k + 1]); if (pr.d > straal) continue;
+          const b = uit.get(xi); if (!b || pr.d < b.d) uit.set(xi, {i: k, t: pr.t, d: pr.d}); } }
+      return uit; };
+    const knoop = () => { const k = {id: net.knopen.length, buren: [], doel: null}; net.knopen.push(k); return k; };
     const posOp = (I, pr) => I.s[pr.i] + (I.s[pr.i + 1] - I.s[pr.i]) * pr.t;
-    const instap = (I, pos) => { const k = knoop(); I.in.push([pos, k]); return k; };
-    // begin: elke route binnen 8 m, waar de rechte lijn erheen niet door een muur gaat
-    for (const I of info){ if (!op(I.x.pts.length)) return null; const pr = projectie([o.x, o.y], I.x.pts); if (pr.d * mpp > 8) continue;
-      const a = I.x.pts[pr.i], b = I.x.pts[pr.i + 1], q = [a[0] + (b[0] - a[0]) * pr.t, a[1] + (b[1] - a[1]) * pr.t];
-      if (pr.d > 1e-9 && doorMuur([o.x, o.y], q)) continue;
-      bron.buren.push([instap(I, posOp(I, pr)), pr.d]); }
-    if (!bron.buren.length) return null;
+    const doelen = (p.symbols || []).filter(s => UIT.includes(s.t) || s.t === 'verzamelplaats');
     // eind van elke route: een doel (met het laatste stukje erbij), en aansluitingen op andere routes binnen 1 m
-    const eindKnoop = info.map(I => { const k = knoop(), e = I.x.pts.at(-1);
+    net.eind = info.map(I => { const k = knoop(), e = I.x.pts.at(-1);
       let bd = 3 / mpp; for (const d of doelen){ const a = Math.hypot(e[0] - d.x, e[1] - d.y); if (a <= bd){ bd = a; k.doel = {d, rest: a}; } }
       return k; });
-    info.forEach((I, xi) => { const e = I.x.pts.at(-1);
-      info.forEach((J, yi) => { if (xi === yi) return; if (!op(J.x.pts.length)) return; const pr = projectie(e, J.x.pts); if (pr.d * mpp > 1) return;
-        eindKnoop[xi].buren.push([instap(J, posOp(J, pr)), pr.d]); }); });
-    if (stappen > MAX_STAPPEN) return null;
-    // langs elke route: van instappunt naar instappunt in de looprichting, het laatste naar het eind
-    info.forEach((I, xi) => { const L = I.s.at(-1), rij = I.in.sort((a, b) => a[0] - b[0]);
-      for (let k = 0; k < rij.length; k++){ const [pos, kn] = rij[k], volgende = rij[k + 1];
-        kn.buren.push(volgende ? [volgende[1], volgende[0] - pos] : [eindKnoop[xi], L - pos]); } });
+    for (let xi = 0; xi < info.length; xi++){ const bij = net.dichtbij(info[xi].x.pts.at(-1), 1 / mpp); if (!bij){ net.teGroot = true; return net; }
+      for (const [yi, pr] of bij){ if (yi === xi) continue; const k = knoop(); info[yi].in.push([posOp(info[yi], pr), k]); net.eind[xi].buren.push([k, pr.d]); } }
+    // langs elke route: van aansluiting naar aansluiting in de looprichting, de laatste naar het eind
+    info.forEach((I, xi) => { const L = I.s.at(-1); I.in.sort((a, b) => a[0] - b[0]);
+      I.in.forEach(([pos, kn], k) => { const v = I.in[k + 1]; kn.buren.push(v ? [v[1], v[0] - pos] : [net.eind[xi], L - pos]); }); });
+    net.posOp = posOp; net.opnieuw = () => { stappen = 0; };
+    return net;
+  }
+  function loopafstand(p, o){
+    if (!o || !routes(p).length) return null;
+    const net = netwerk(p); if (net.teGroot) return {teGroot: true}; net.opnieuw();
+    // al eens uitgerekend voor deze plek (en dit netwerk)? Dan meteen
+    const mk = o.x + ',' + o.y; net.memo = net.memo || new Map(); if (net.memo.has(mk)) return net.memo.get(mk);
+    const uitk = loopafstandIn(p, o, net); net.memo.set(mk, uitk); return uitk;
+  }
+  function loopafstandIn(p, o, net){
+    const mpp = net.mpp, M = net.M, info = net.info;
+    // begin: elke route binnen 8 m, waar de rechte lijn erheen niet door een muur gaat; instappen op de eerstvolgende aansluiting
+    const bij = net.dichtbij([o.x, o.y], 8 / mpp); if (!bij) return {teGroot: true};
+    const start = [];
+    for (const [xi, pr] of bij){ const I = info[xi], a = I.x.pts[pr.i], b = I.x.pts[pr.i + 1], q = [a[0] + (b[0] - a[0]) * pr.t, a[1] + (b[1] - a[1]) * pr.t];
+      if (pr.d > 1e-9 && M && kruisingen(M, [o.x, o.y], q).length) continue;
+      const pos = net.posOp(I, pr), v = I.in.find(([s]) => s >= pos - 1e-9);
+      start.push(v ? [v[1], pr.d + v[0] - pos] : [net.eind[xi], pr.d + I.s.at(-1) - pos]); }
+    if (!start.length) return null;
     // Dijkstra (binaire heap)
-    const dist = new Float64Array(knopen.length).fill(Infinity), h = [];
+    const dist = new Float64Array(net.knopen.length).fill(Infinity), h = [];
     const push = (k, d) => { h.push([d, k]); let i = h.length - 1; while (i){ const q = (i - 1) >> 1; if (h[q][0] <= h[i][0]) break; [h[q], h[i]] = [h[i], h[q]]; i = q; } };
     const pop = () => { const top = h[0], l = h.pop(); if (h.length){ h[0] = l; let i = 0; for (;;){ const a = 2 * i + 1, b = a + 1; let m = i; if (a < h.length && h[a][0] < h[m][0]) m = a; if (b < h.length && h[b][0] < h[m][0]) m = b; if (m === i) break; [h[m], h[i]] = [h[i], h[m]]; i = m; } } return top; };
-    dist[bron.id] = 0; push(bron, 0); let best = null;
-    while (h.length){ if (!op(1)) return null;
+    for (const [k, d] of start) if (d < dist[k.id]){ dist[k.id] = d; push(k, d); }
+    let best = null, stappen = 0;
+    while (h.length){ if (++stappen > MAX_STAPPEN) return {teGroot: true};
       const [d, k] = pop(); if (d > dist[k.id]) continue;
       if (best && d >= best.px) break;
       if (k.doel){ const t = d + k.doel.rest; if (!best || t < best.px) best = {px: t, doel: k.doel.d}; }
@@ -270,10 +302,11 @@ const PLANCHECK = (() => {
     return `<ul class="pc-lijst">${l.map((x, i) => `<li class="${x.ernst}"><span class="pc-ic" aria-hidden="true">${x.ernst === 'fout' ? '!' : 'i'}</span><div><b>${esc(x.tekst)}</b><small>${esc(x.wat)}</small></div><span class="pc-kn">${x.voorstel && typeof ROUTEVOORSTEL !== 'undefined' ? `<button class="btn" type="button" data-pcr="${i}">Route voorstellen</button>` : ''}${x.omdraaien && !(typeof VIEWMODE !== 'undefined' && VIEWMODE) ? `<button class="btn" type="button" data-pco="${i}">Richting omdraaien</button>` : ''}${x.blad ? `<button class="btn" type="button" data-pcb="${i}">Indeling</button>` : x.deel >= 0 ? `<button class="btn" type="button" data-pc="${i}">Laat zien</button>` : ''}</span></li>`).join('')}</ul>`;
   }
   // per afgedrukte ophanglocatie: hoe ver is het lopen, langs de vluchtroutes, tot de uitgang? (informatie, geen punt)
+  const TE_GROOT = 'Loopafstand niet berekend: plan te groot.';
   function loopHTML(){
     const rij = []; for (const [p, o] of lijstNu()){ if (!o) continue; const a = loopafstand(p, o); if (a) rij.push([o.name || 'Ophanglocatie', a]); }
     if (!rij.length) return '';
-    return `<div class="pc-loop"><h4>Loopafstand langs de vluchtroute</h4><ul>${rij.map(([n, a]) => `<li><span>${esc(n)}</span><b>${meterTekst(a.m)} m</b> <span class="muted">tot ${esc(a.naar)}${a.geschat ? ' (geschat: schaal niet ingesteld)' : ''}</span></li>`).join('')}</ul></div>`;
+    return `<div class="pc-loop"><h4>Loopafstand langs de vluchtroute</h4><ul>${rij.map(([n, a]) => a.teGroot ? `<li><span>${esc(n)}</span><span class="muted">${TE_GROOT}</span></li>` : `<li><span>${esc(n)}</span><b>${meterTekst(a.m)} m</b> <span class="muted">tot ${esc(a.naar)}${a.geschat ? ' (geschat: schaal niet ingesteld)' : ''}</span></li>`).join('')}</ul></div>`;
   }
   // venster met de punten; bij afdrukken met de keuze "Toch afdrukken"
   function venster(afdrukken){
@@ -284,7 +317,7 @@ const PLANCHECK = (() => {
       d.innerHTML = `<form method="dialog"><div class="dlg-h">Plancheck <button class="btn icon x" type="button" data-x aria-label="Sluiten">✕</button></div><div class="dlg-b">
         <p class="muted" style="margin:0 0 10px">Wat een ontruimingsplattegrond volgens NEN-ISO 23601 nodig heeft, voor de ${l.length ? 'bladen die je nu afdrukt' : 'bladen in dit voorbeeld'}.${afdrukken && l.length ? ` <b>${f ? f + (f === 1 ? ' punt ontbreekt.' : ' punten ontbreken.') : 'Er zijn aandachtspunten.'}</b>` : ''}</p>
         ${lijstHTML(l)}
-        ${loopHTML()}
+        <div class="pc-loop-plek"></div>
         <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">${afdrukken ? '<button class="btn" type="button" data-x>Terug</button><button class="btn primary" type="button" data-toch>Toch afdrukken</button>' : '<button class="btn primary" type="button" data-x>Sluiten</button>'}</div></div></form>`;
       const klaar = v => { d.oncancel = null; if (d.open) d.close(); res(v); };
       d.querySelectorAll('[data-x]').forEach(x => x.onclick = () => klaar(false));
@@ -300,6 +333,8 @@ const PLANCHECK = (() => {
       d.querySelectorAll('[data-pcr]').forEach(x => x.onclick = () => { const it = l[+x.dataset.pcr]; klaar(false); closePrint(); ROUTEVOORSTEL.toon(it.voorstel); });   // eslint-disable-line no-undef
       d.querySelectorAll('[data-pcb]').forEach(x => x.onclick = () => { klaar(false); if (!BLAD.bewerken){ const k = $('#bwKnop'); if (k) k.click(); } });
       d.showModal(); const h = d.querySelector('.primary'); if (h) h.focus();
+      // de loopafstanden pas na het openen (op een groot plan kost dat even; het venster wacht er niet op)
+      setTimeout(() => { const pl = d.querySelector('.pc-loop-plek'); if (pl && d.open) try { pl.outerHTML = loopHTML(); } catch(e){ pl.remove(); } }, 0);
     });
   }
   function laatZien(x){
@@ -331,5 +366,5 @@ const PLANCHECK = (() => {
     // de knop bijwerken als het afdrukvoorbeeld opnieuw wordt getekend
     const pv = $('#pvPages'); if (pv) new MutationObserver(() => { clearTimeout(init.t); init.t = setTimeout(knop, 60); }).observe(pv, {childList: true});
   })();
-  return {punten: (l, d) => l ? punten(l, d) : nu(), venster, knop, magAfdrukken, loopafstand, doorMuren, meterTekst};
+  return {punten: (l, d) => l ? punten(l, d) : nu(), venster, knop, magAfdrukken, loopafstand, doorMuren, meterTekst, TE_GROOT};
 })();

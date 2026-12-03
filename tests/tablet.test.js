@@ -97,6 +97,11 @@ const naarKaart = (pg, x, y) => pg.evaluate(([x, y]) => { const m = mapCTM(), q 
       await e.tap('#wrRechts'); await e.waitForTimeout(300); await e.evaluate(() => { const i = document.querySelector('#props input'); if (i) i.focus(); });
       await e.keyboard.press('Escape'); await e.waitForTimeout(200);
       ok((await maat(e, '#props')).zicht, 'Esc in een tekstveld laat het paneel open');
+      // het schermtoetsenbord (35%): het paneel houdt erboven op, het veld blijft zichtbaar
+      const kb = await e.evaluate(() => { const f = [...document.querySelectorAll('#props input')].filter(i => i.offsetParent).at(-1); if (!f) return null; f.focus({ preventScroll: true });
+        const vh = Math.round(innerHeight * 0.65); WERKRUIMTE.blad({ offsetTop: 0, height: vh }); const b = document.getElementById('props').getBoundingClientRect(), r = f.getBoundingClientRect();
+        const uit = { vh, blad: Math.round(b.bottom), veld: [Math.round(r.top), Math.round(r.bottom)] }; f.blur(); WERKRUIMTE.blad(); return uit; });
+      ok(kb && kb.blad <= kb.vh + 1 && kb.veld[1] <= kb.vh + 1 && kb.veld[0] >= 0, 'toetsenbord open: Eigenschappen houdt erboven op en het veld is zichtbaar', kb);
       // Bekijken: geen panelen en geen knoppen
       await e.evaluate(() => document.activeElement && document.activeElement.blur()); await e.click('#vmView'); await e.waitForTimeout(250);
       ok(!(await maat(e, '#props')).zicht && !(await maat(e, '#wrLinks')).zicht, 'Bekijken: panelen dicht, knoppen weg');

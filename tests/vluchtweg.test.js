@@ -139,11 +139,55 @@ const metRoutes = (pg, routes) => pg.evaluate(rs => { const p = DATA.parts[0], o
     ok(snel.takken[0] < 50 && snel.takken[1] > 0, '12 zijtakken die op één punt samenkomen: in minder dan 50 ms', snel.takken);
     ok(snel.veel[0] < 500 && snel.veel[1] === 8.6, '300 stukjes route: nog steeds snel (harde grens aan het rekenwerk)', snel.veel);
 
+    console.log('== muren bij deuren en uitgangen: de gevallen van de controle (1 px = 2 cm, uitgang rechts in de buitenmuur)');
+    const gevallen = await e.evaluate(() => {
+      const base = () => ({ id: 'dd', name: 'Hal', w: 1700, h: 1000, scale: 0.02,
+        walls: { nodes: [{ id: 'a', x: 100, y: 100 }, { id: 'b', x: 1500, y: 100 }, { id: 'c', x: 1500, y: 900 }, { id: 'd', x: 100, y: 900 }], segs: [{ id: 's1', a: 'a', b: 'b', t: 18 }, { id: 's2', a: 'b', b: 'c', t: 18 }, { id: 's3', a: 'c', b: 'd', t: 18 }, { id: 's4', a: 'd', b: 'a', t: 18 }] },
+        openings: [], symbols: [{ id: 'x1', t: 'nooduitgang', x: 1500, y: 500 }, { id: 'vz', t: 'verzamelplaats', x: 1650, y: 960 }],
+        locations: [{ id: 'o1', name: 'Kantine', x: 400, y: 500, rot: 0, lab: 'onder' }], routes: [{ id: 'm', pts: [[420, 500], [1480, 500]] }] });
+      const W = (d, id, a, b, t = 12) => { d.walls.nodes.push({ id: id + 'a', x: a[0], y: a[1] }, { id: id + 'b', x: b[0], y: b[1] }); d.walls.segs.push({ id, a: id + 'a', b: id + 'b', t }); };
+      const Wn = (d, id, a, b, t = 12) => { d.walls.segs.push({ id, a, b, t }); };
+      const sym = (d, x, y) => { d.symbols[0].x = x; d.symbols[0].y = y; };
+      const boog = (d, deur) => { const n = 12, cx = 800, cy = 500, R = 250, ids = []; for (let i = 0; i <= n; i++){ const a = Math.PI / 2 + Math.PI * i / n; d.walls.nodes.push({ id: 'k' + i, x: cx + R * Math.cos(a), y: cy - R * Math.sin(a) }); ids.push('k' + i); } for (let i = 0; i < n; i++) Wn(d, 'c' + i, ids[i], ids[i + 1]);
+        if (deur){ d.openings.push({ id: 'o', seg: 'c5', t: 'deur', pos: 0.5, w: 45 }); const A = d.walls.nodes.find(x => x.id === 'k5'), B = d.walls.nodes.find(x => x.id === 'k6'), mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+          d.locations[0].x = 800; d.locations[0].y = 500; d.routes = [{ id: 'm', pts: [[790, 500], [mx - (cx - mx) * 0.3, my - (cy - my) * 0.3], [mx - (cx - mx) * 0.6, 120], [1480, 120], [1480, 480]] }]; }
+        else { d.locations[0].x = 700; d.routes = [{ id: 'm', pts: [[700, 500], [400, 500], [400, 300], [1480, 300], [1480, 480]] }]; } };
+      const C = {
+        'deur tot aan een knooppunt, route er net binnen': [false, d => { d.walls.nodes.push({ id: 'p', x: 800, y: 100 }, { id: 'q', x: 800, y: 545 }, { id: 'r', x: 800, y: 900 }); Wn(d, 'w', 'p', 'q'); Wn(d, 'v', 'q', 'r'); d.openings.push({ id: 'o', seg: 'w', t: 'deur', pos: 1 - 22.5 / 445, w: 45 }); }],
+        'deur tot aan een knooppunt, route 10 cm voorbij het knooppunt (marge loopt door)': [false, d => { d.walls.nodes.push({ id: 'p', x: 800, y: 100 }, { id: 'q', x: 800, y: 520 }, { id: 'r', x: 800, y: 900 }); Wn(d, 'w', 'p', 'q'); Wn(d, 'v', 'q', 'r'); d.openings.push({ id: 'o', seg: 'w', t: 'deur', pos: 1 - 22.5 / 420, w: 45 }); d.routes = [{ id: 'm', pts: [[420, 500], [780, 525], [820, 525], [1480, 500]] }]; }],
+        'dubbele deur uit het midden': [false, d => { W(d, 'w', [800, 100], [800, 900]); d.openings.push({ id: 'o', seg: 'w', t: 'dubbele_deur', pos: (530 - 100) / 800, w: 90 }); }],
+        'roldeur': [false, d => { W(d, 'w', [800, 100], [800, 900]); d.openings.push({ id: 'o', seg: 'w', t: 'roldeur', pos: 0.5, w: 150 }); }],
+        'uitgangssymbool 0,5 m binnen de muur, route naar buiten': [false, d => { sym(d, 1475, 500); d.routes.push({ id: 'out', pts: [[1480, 500], [1650, 950]] }); }],
+        'uitgangssymbool 0,7 m binnen de muur, route naar buiten': [false, d => { sym(d, 1465, 500); d.routes = [{ id: 'm', pts: [[420, 500], [1460, 500]] }, { id: 'out', pts: [[1465, 500], [1650, 500], [1650, 950]] }]; }],
+        'uitgangssymbool 0,7 m binnen de muur, één route erdoor': [false, d => { sym(d, 1465, 500); d.routes = [{ id: 'm', pts: [[420, 500], [1600, 500], [1650, 950]] }]; }],
+        'twee uitgangen dicht bij elkaar': [false, d => { sym(d, 1500, 450); d.symbols.push({ id: 'x2', t: 'nooduitgang', x: 1500, y: 560 }); d.routes = [{ id: 'm', pts: [[420, 500], [1480, 560]] }, { id: 'out', pts: [[1480, 560], [1650, 560], [1650, 950]] }]; }],
+        'uitgang in een hoek, naast een tussenmuur': [false, d => { sym(d, 1480, 515); W(d, 'w', [1300, 530], [1500, 530]); d.openings.push({ id: 'o', seg: 'w', t: 'deur', pos: 0.3, w: 45 }); d.routes = [{ id: 'm', pts: [[420, 500], [1600, 500], [1650, 950]] }]; }],
+        'gebogen muur met deur': [false, d => boog(d, true)],
+        'schuine muur met deur': [false, d => { W(d, 'w', [600, 100], [1100, 900]); d.openings.push({ id: 'o', seg: 'w', t: 'deur', pos: Math.hypot(250, 400) / Math.hypot(500, 800), w: 45 }); }],
+        'van de uitgang naar de verzamelplaats, door de buitenmuur 1,8 m van het symbool': [false, d => { d.routes.push({ id: 'out', pts: [[1480, 500], [1580, 950]] }); }],
+        'laatste stuk lang, maar door de buitenmuur 0,2 m van het symbool': [false, d => { d.routes = [{ id: 'm', pts: [[420, 500], [1300, 800], [1520, 260]] }]; d.symbols[0].y = 300; }],
+        'gebogen muur zonder deur': [true, d => boog(d, false)],
+        'eerste stuk vanaf de uitgang kruist de buitenmuur 3 m verder': [true, d => { d.routes.push({ id: 'out', pts: [[1480, 500], [1520, 800], [1650, 950]] }); }],
+        'tussenmuur 1,2 m vóór de uitgang': [true, d => { W(d, 'w', [1440, 100], [1440, 900]); }],
+        'twee muren door een knooppunt, geen deur': [true, d => { d.walls.nodes.push({ id: 'p', x: 800, y: 100 }, { id: 'q', x: 800, y: 500 }, { id: 'r', x: 800, y: 900 }); Wn(d, 'w', 'p', 'q'); Wn(d, 'v', 'q', 'r'); }],
+        'muur tussen deur en raam (56 cm naast de deur)': [true, d => { W(d, 'w', [800, 100], [800, 900]); d.openings.push({ id: 'o', seg: 'w', t: 'deur', pos: (450 - 100) / 800, w: 45 }, { id: 'r', seg: 'w', t: 'raam', pos: (540 - 100) / 800, w: 60 }); }],
+        'door de buitenmuur 5 m van het uitgangssymbool': [true, d => { d.routes = [{ id: 'm', pts: [[420, 250], [1480, 250]] }, { id: 'n', pts: [[1480, 250], [1600, 250], [1650, 950]] }]; }],
+      };
+      return Object.entries(C).map(([n, [verwacht, f]]) => { const d = base(); f(d); return [n, verwacht, PLANCHECK.doorMuren(d).length > 0]; });
+    });
+    for (const [n, verwacht, kreeg] of gevallen) ok(kreeg === verwacht, `${n}: ${verwacht ? 'punt' : 'geen punt'}`, { verwacht, kreeg });
+
+    console.log('== een heel groot plan');
+    const groot = await e.evaluate(() => { const d = { id: 'gr', w: 4000, h: 3000, scale: 0.02, walls: { nodes: [], segs: [] }, openings: [], symbols: [{ id: 'x', t: 'nooduitgang', x: 3000, y: 500 }], locations: [{ id: 'o', name: 'L', x: 500, y: 500 }], routes: [] };
+      for (let i = 0; i < 3000; i++) d.routes.push({ id: 'g' + i, pts: [[500 + (i % 7), 500], [3000, 500]] });
+      const t0 = performance.now(), a = PLANCHECK.loopafstand(d, d.locations[0]); return { ms: Math.round(performance.now() - t0), a, tekst: PLANCHECK.TE_GROOT }; });
+    ok(groot.a && groot.a.teGroot && groot.ms < 1500 && /niet berekend: plan te groot/.test(groot.tekst), '3000 routes op één plek: "Loopafstand niet berekend: plan te groot", binnen een seconde of zo', { ms: groot.ms, a: groot.a });
+
     console.log('== in het paneel en in de plancheck');
     await e.evaluate(() => { setTool('select'); sel = ['o1']; renderProps(); render(); });
     const pan = await e.evaluate(() => { const l = document.getElementById('rvLoop'); return l && l.textContent.replace(/\s+/g, ' ').trim(); });
     ok(pan === 'Loopafstand langs de vluchtroute: 23 m tot Nooduitgang', 'paneel van de ophanglocatie: loopafstand langs de vluchtroute', pan);
-    await e.evaluate(() => openPrint('loc:o1')); await e.waitForSelector('#pcKnop'); await e.click('#pcKnop'); await e.waitForSelector('#dlgPlancheck[open]');
+    await e.evaluate(() => openPrint('loc:o1')); await e.waitForSelector('#pcKnop'); await e.click('#pcKnop'); await e.waitForSelector('#dlgPlancheck[open] .pc-loop');
     const lp = await e.evaluate(() => { const l = document.querySelector('#dlgPlancheck .pc-loop'); return l && l.textContent.replace(/\s+/g, ' ').trim(); });
     ok(lp && /Kantine\s*23 m tot Nooduitgang/.test(lp), 'plancheck: loopafstand per ophanglocatie', lp);
     if (shots) await e.screenshot({ path: path.join(shots, 'plancheck-loopafstand.png') });

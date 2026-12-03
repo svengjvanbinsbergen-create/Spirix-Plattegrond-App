@@ -55,15 +55,16 @@ const WERKRUIMTE = (() => {
     kR.title = n ? `Eigenschappen (${n} geselecteerd)` : 'Eigenschappen';
   }
   try { const rp = renderProps; renderProps = function(){ const r = rp.apply(this, arguments); try { tel(); } catch(e){} return r; }; } catch(e){}   // eslint-disable-line no-global-assign
-  // telefoon: het toetsenbord schuift over het onderblad heen (iOS verkleint alleen de zichtbare viewport). Dan het blad boven het
-  // toetsenbord houden, niet hoger dan wat zichtbaar is, en het veld waarin je typt in beeld schuiven.
+  // het schermtoetsenbord schuift over het paneel Eigenschappen heen (iOS verkleint alleen de zichtbare viewport). Dan het paneel
+  // (telefoon: het onderblad, niet hoger dan wat zichtbaar is) boven het toetsenbord houden, en het veld waarin je typt in beeld schuiven.
   const telefoon = window.matchMedia ? window.matchMedia('(max-width: 600px)') : {matches: false};
   function blad(vv){
     vv = vv || window.visualViewport; if (!rechts) return;
-    if (!telefoon.matches || !open('rechts') || !vv){ rechts.style.bottom = ''; rechts.style.maxHeight = ''; return; }
+    if (!smal() || !open('rechts') || !vv){ rechts.style.bottom = ''; rechts.style.maxHeight = ''; return; }
+    // (op een tablet het paneel van rechts: dat houdt onderaan op boven het toetsenbord)
     const main = rechts.parentElement.getBoundingClientRect(), onder = Math.max(0, main.bottom - (vv.offsetTop + vv.height));
     rechts.style.bottom = onder + 'px';
-    rechts.style.maxHeight = Math.max(140, vv.offsetTop + vv.height - onder - Math.max(main.top, vv.offsetTop) - 40) + 'px';
+    rechts.style.maxHeight = telefoon.matches ? Math.max(140, vv.offsetTop + vv.height - onder - Math.max(main.top, vv.offsetTop) - 40) + 'px' : '';
     const f = document.activeElement;
     if (f && rechts.contains(f) && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)){ const r = f.getBoundingClientRect(), b = rechts.getBoundingClientRect();
       if (r.bottom > b.bottom - 8 || r.top < b.top + 8) rechts.scrollTop += r.top - b.top - Math.max(8, (b.height - r.height) / 3); }
