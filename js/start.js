@@ -291,8 +291,10 @@
     };
     d.showModal(); (d.querySelector('input[name=stStatus]:checked') || d.querySelector('input')).focus();
   }
-  function reservekopie(r){
-    const blob = new Blob([JSON.stringify({app: 'spirix-plattegrond-project', versie: 1, gemaakt: new Date().toISOString(), project: r})], {type: 'application/json'});
+  // met de foto's van de rondgangen (die staan in een aparte opslag; zie Fotos in opslag.js)
+  async function reservekopie(r){
+    let fotos = {}; try { fotos = await Fotos.alsData(r.id); } catch(e){}
+    const blob = new Blob([JSON.stringify(Object.assign({app: 'spirix-plattegrond-project', versie: 1, gemaakt: new Date().toISOString(), project: r}, Object.keys(fotos).length ? {fotos} : {}))], {type: 'application/json'});
     const el = document.createElement('a'); el.href = URL.createObjectURL(blob); el.download = `plattegrond-${(r.naam || 'project').replace(/[^\w-]+/g, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(el.href), 4000);
   }
@@ -432,7 +434,9 @@
       // dezelfde reservekopie nog eens terugzetten: herkenbaar als "(hersteld)", zodat je de twee uit elkaar houdt
       const namen = new Set((await Opslag.alle()).map(x => x.naam)); let naamN = pn;
       for (let i = 1; namen.has(naamN); i++) naamN = `${pn} (hersteld${i > 1 ? ' ' + i : ''})`;
-      await Opslag.bewaar({id: Opslag.nieuwId(), naam: naamN, adres: o.adres || '', gemaakt: new Date().toISOString(), schema: 2, data: d}); Opslag.vastzetten(); lijst(); return;
+      const nid = Opslag.nieuwId();
+      if (o.fotos) try { await Fotos.uitData(nid, o.fotos); } catch(e){ console.warn('foto\'s uit de reservekopie niet teruggezet', e); }
+      await Opslag.bewaar({id: nid, naam: naamN, adres: o.adres || '', gemaakt: new Date().toISOString(), schema: 2, data: d}); Opslag.vastzetten(); lijst(); return;
     }
     if (/\.(png|jpe?g|webp|gif|bmp|heic|pdf|dxf|dwg)$/.test(naam) || /^image\//.test(f.type) || f.type === 'application/pdf'){ nieuw(f); return; }
     await vraag('Dit bestandstype ken ik niet. Kies een foto of scan (PNG of JPG), een PDF of een DXF-tekening.', 'Oké', null);

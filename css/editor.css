@@ -516,8 +516,11 @@ body.rondgang .rg-paneel{display:flex;flex-direction:column;gap:8px;min-height:0
 .rg-bn{font-size:13px}
 .rg-bk{display:flex;gap:6px;flex-wrap:wrap}.rg-bk .btn{min-height:44px}
 .rg-bk .rg-ok.on{background:#1f8a4c;border-color:#1f8a4c;color:#fff}.rg-bk .rg-afw.on{background:var(--danger);border-color:var(--danger);color:#fff}
-.rg-dlg{max-width:min(520px,94vw);width:100%}
-.rg-dlg .dlg-b{padding:16px 18px}.rg-dlg h3{margin:0 0 4px}
+.rg-dlg{max-width:min(520px,94vw);width:100%;max-height:calc(100dvh - 16px);padding:0;overflow:hidden}
+.rg-dlg[open]{display:flex;flex-direction:column}
+.rg-vorm{display:flex;flex-direction:column;min-height:0;max-height:inherit;flex:1}
+.rg-inhoud{overflow:auto;padding:16px 18px 4px;min-height:0;flex:1 1 auto;overscroll-behavior:contain}
+.rg-dlg h3{margin:0 0 4px}
 .rg-l{display:block;font-weight:700;margin:10px 0 4px}
 .rg-dlg textarea,.rg-dlg input[type=text]{width:100%;border:1px solid var(--line);border-radius:var(--r);padding:8px 10px;font-size:16px}
 .rg-fotos{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 6px}
@@ -525,7 +528,7 @@ body.rondgang .rg-paneel{display:flex;flex-direction:column;gap:8px;min-height:0
 .rg-ft button{position:absolute;top:-8px;right:-8px;width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:#fff;font-size:16px;line-height:1;padding:0}
 .rg-foto{display:inline-flex;align-items:center;min-height:44px;cursor:pointer}
 .rg-klein{font-size:12px;margin:4px 0 8px}
-.rg-knoppen{display:flex;gap:8px;margin-top:14px;align-items:center}.rg-ruimte{flex:1}.rg-knoppen .btn{min-height:44px}
+.rg-knoppen{display:flex;gap:8px;align-items:center;position:sticky;bottom:0;flex:none;background:var(--panel);border-top:1px solid var(--line);padding:10px 18px calc(10px + env(safe-area-inset-bottom,0px))}.rg-ruimte{flex:1}.rg-knoppen .btn{min-height:44px}
 .rg-weg{color:var(--danger)}
 /* telefoon en tablet staand: het paneel als blad van onderen, de kaart erboven; de greep maakt het klein (alleen de kop) */
 @media (max-width:900px){
@@ -538,3 +541,8 @@ body.rondgang .rg-paneel{display:flex;flex-direction:column;gap:8px;min-height:0
   .rg-kop{padding-top:14px}
 }
 @media print{ .rg-paneel,.rg-balk{display:none!important} }
+/* telefoon en tablet: de werkbalk van een muur, deur of object staat vast linksonder op de kaart in plaats van naast het
+   gekozen onderdeel, zodat hij nooit over een symbool ligt (een tik op dat symbool splitste dan de muur) */
+@media (max-width:900px), (max-width:1100px) and (pointer:coarse){
+  #wtb{left:8px!important;top:auto!important;bottom:40px!important;right:auto!important;max-width:calc(100% - 72px);overflow-x:auto}
+}
