@@ -104,6 +104,38 @@ async function zaai(ctx, basis){
     await e.evaluate(() => ROUTEVOORSTEL.toon('o2')); await e.waitForTimeout(200);
     const h = await e.evaluate(() => ({ hint: document.getElementById('hint').innerText, balk: !!document.getElementById('rvBalk'), naam: P().name }));
     ok(/geen muren getekend/.test(h.hint) && /⚠/.test(h.hint) && !h.balk && h.naam === 'Loods', 'zonder muren: uitleg (⚠), geen voorstel', h);
+    console.log('== randgevallen: ruimte naast de uitgang, dunne muren op een groot gebouwdeel');
+    const kruist = (p, pts) => { const N = nmap(p.walls), X = (a, b, c, d) => { const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; }; let n = 0;
+      for (const s of p.walls.segs){ const A = N.get(s.a), B = N.get(s.b), L = Math.hypot(B.x - A.x, B.y - A.y), u = [(B.x - A.x) / L, (B.y - A.y) / L];
+        const g = (p.openings || []).filter(o => o.seg === s.id && o.t !== 'raam').map(o => [o.pos * L - o.w / 2, o.pos * L + o.w / 2]).sort((a, b) => a[0] - b[0]); let t = 0; const st = [];
+        for (const [g0, g1] of g){ if (g0 > t) st.push([t, g0]); t = Math.max(t, g1); } if (t < L) st.push([t, L]);
+        for (const [t0, t1] of st) for (let i = 1; i < pts.length; i++) if (X(pts[i - 1], pts[i], [A.x + u[0] * t0, A.y + u[1] * t0], [A.x + u[0] * t1, A.y + u[1] * t1])) n++; } return n; };
+    const rand = await e.evaluate(src => { const kruist = (0, eval)('(' + src + ')'), out = {};
+      const doos = (W, H) => ({ nodes: [{ id: 'a', x: 100, y: 100 }, { id: 'b', x: W - 100, y: 100 }, { id: 'c', x: W - 100, y: H - 100 }, { id: 'd', x: 100, y: H - 100 }], segs: [{ id: 's1', a: 'a', b: 'b', t: 18 }, { id: 's2', a: 'b', b: 'c', t: 18 }, { id: 's3', a: 'c', b: 'd', t: 18 }, { id: 's4', a: 'd', b: 'a', t: 18 }] });
+      const muur = (p, id, a, b, t) => { p.walls.nodes.push({ id: id + 'a', x: a[0], y: a[1] }, { id: id + 'b', x: b[0], y: b[1] }); p.walls.segs.push({ id, a: id + 'a', b: id + 'b', t }); };
+      // de nooduitgang zit in de ruimte erboven; vanaf de ophanglocatie eronder moet de route via de deur van die ruimte (links)
+      const n = { w: 2000, h: 1000, scale: 0.01, walls: doos(2000, 1000), openings: [{ id: 'ex', seg: 's2', t: 'deur', pos: 0.25, w: 100 }], symbols: [{ id: 'x', t: 'nooduitgang', x: 1900, y: 300 }] };
+      muur(n, 'w1', [1000, 380], [1900, 380], 12); n.openings.push({ id: 'dd', seg: 'w1', t: 'deur', pos: 0.1, w: 90 }); muur(n, 'w2', [1000, 100], [1000, 380], 12);
+      const rn = ROUTEVOORSTEL.bereken(n, { x: 1800, y: 800 }); out.naast = { eind: rn.pts.at(-1), door: kruist(n, rn.pts), eindOnder: rn.pts.at(-1)[1] < 380, viaDeur: rn.pts.some(q => q[0] < 1200) };
+      // 200 x 100 m, 5 cm per px, twee muren van 10 cm met een deur onderaan
+      for (const [naam, W, t, xs] of [['groot', 4000, 2, [2013.4, 2513.4]], ['zeergroot', 8000, 4, [4013.3, 5013.3]]]){
+        const g = { w: W, h: 2000, scale: 0.05, walls: doos(W, 2000), openings: [], symbols: [{ id: 'x', t: 'nooduitgang', x: W - 100, y: 300 }] };
+        xs.forEach((x, k) => { muur(g, 'w' + k, [x, 100], [x, 1900], t); g.openings.push({ id: 'd' + k, seg: 'w' + k, t: 'deur', pos: 0.95, w: 20 }); });
+        const t0 = performance.now(), r = ROUTEVOORSTEL.bereken(g, { x: 400, y: 300 }); out[naam] = { door: r.pts ? kruist(g, r.pts) : -1, ms: Math.round(performance.now() - t0), fout: r.fout }; }
+      return out; }, kruist.toString());
+    ok(rand.naast.door === 0 && rand.naast.eindOnder && rand.naast.viaDeur, 'uitgang in de ruimte ernaast: route via de deur van die ruimte, eindigt aan de kant van de uitgang', rand.naast);
+    ok(rand.groot.door === 0 && rand.zeergroot.door === 0 && !rand.groot.fout && !rand.zeergroot.fout, 'groot gebouwdeel met muren van 10–20 cm: nergens door een muur', rand);
+    ok(rand.groot.ms < 2000 && rand.zeergroot.ms < 2000, `snel genoeg op een groot gebouwdeel (${rand.groot.ms} / ${rand.zeergroot.ms} ms)`, rand);
+
+    console.log('== in Bekijken');
+    await e.evaluate(() => { setViewMode(true); cur = 0; renderTabs(); ROUTEVOORSTEL.toon('o1'); }); await e.waitForTimeout(250);
+    const vm = await e.evaluate(() => ({ ja: !!document.querySelector('#rvBalk [data-rv=ja]'), bewerk: !!document.querySelector('#rvBalk [data-rv=bewerk]'), tekst: document.getElementById('rvBalk').innerText }));
+    ok(!vm.ja && vm.bewerk && /overnemen kan in Bewerken/.test(vm.tekst), 'Bekijken: geen Overnemen, wel "Naar Bewerken"', vm);
+    await e.evaluate(() => ROUTEVOORSTEL.overnemen()); await e.waitForTimeout(100);
+    ok(await e.evaluate(() => P().routes.length === 0), 'Bekijken: overnemen verandert niets aan het plan');
+    await e.click('#rvBalk [data-rv=bewerk]'); await e.waitForTimeout(250);
+    ok(await e.evaluate(() => !VIEWMODE && !!document.querySelector('#rvBalk [data-rv=ja]')), '"Naar Bewerken": daarna kan Overnemen');
+    await e.evaluate(() => ROUTEVOORSTEL.annuleren());
     ok(pfout.length === 0, 'geen fouten in de pagina', pfout);
     await e.close();
   } finally { await br.close(); srv.stop(); }
