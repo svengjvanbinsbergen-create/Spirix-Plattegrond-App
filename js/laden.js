@@ -128,7 +128,8 @@ const Bewaren = (() => {
           if (r.conflict){
             const keus = await vraagConflict(r.ander);
             if (keus === 'laden'){ herlaad(); bezig = false; return false; }
-            if (keus === 'mijn'){ basis = Opslag.stempel(r.ander); neemStatusOver(r.ander); r = await schrijf(); if (r.weg){ bezig = false; verwijderd(); return false; } }
+            if (keus === 'mijn'){ basis = Opslag.stempel(r.ander); neemStatusOver(r.ander); try { if (typeof RONDGANG !== 'undefined') RONDGANG.samenvoegen(r.ander); } catch(e){}   // eslint-disable-line no-undef
+              r = await schrijf(); if (r.weg){ bezig = false; verwijderd(); return false; } }
           }
           if (r.ok){ B.fout = null; if (wijzigingen === n0) dirty = false; }   // eslint-disable-line no-undef
           else { ok = false; B.fout = new Error('Dit project is in een ander tabblad gewijzigd'); B.fout.conflict = true; }
@@ -173,6 +174,7 @@ const Bewaren = (() => {
     await laad('js/routevoorstel.js');
     await laad('js/wijzigingen.js');
     await laad('js/werkruimte.js');
+    await laad('js/rondgang.js');
   } catch(e){ document.getElementById('laden').textContent = 'De tekentafel kon niet worden geladen. Herlaad de pagina.'; console.error(e); return; }
   Bewaren._koppel(rec);
   document.getElementById('laden').remove();

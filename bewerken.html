@@ -30,7 +30,7 @@
       <button class="btn" id="bHelp" title="Uitleg">?</button>
       <button class="btn" id="bSettings" title="Teksten &amp; instellingen"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="2"></path></svg><span class="bt">Instellingen</span></button>
       <button class="btn" id="bPrint" title="Afdrukken / PDF"><svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z" fill="none" stroke="currentColor" stroke-width="2"></path></svg><span class="bt">Afdrukken</span></button>
-      <button class="btn" id="bDownload" title="Reservekopie van dit project downloaden (.json)"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2"></path></svg><span class="bt">Reservekopie</span></button>
+      <button class="btn" id="bDownload" title="Reservekopie van dit project downloaden (.json, ook met de rondgangen en hun foto's: bewaar hem zorgvuldig)"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2"></path></svg><span class="bt">Reservekopie</span></button>
       <span class="savestate" id="saveState">Opgeslagen</span>
       <button class="btn primary" id="bSave" title="Opslaan (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z M8 3v6h8V3 M8 21v-7h8v7" fill="none" stroke="currentColor" stroke-width="2"></path></svg>Opslaan</button>
     </div>
@@ -202,6 +202,7 @@
 
 <script id="plan-data" type="application/json">{"parts":[]}</script>
 <script src="js/opslag.js"></script>
+<script src="js/offline.js"></script>
 <script src="js/laden.js"></script>
 </body>
 </html>

@@ -232,6 +232,7 @@
     // een kopie is een nieuw plan: concept, zonder "vastgesteld door" en zonder revisiedata en controles van het origineel
     const st = n.data.settings = n.data.settings || {}; st.revisie = {status: 'concept', t: new Date().toISOString()}; st.vastgesteld = '';
     for (const p of n.data.parts || []){ p.rev = ''; p.checked = null; }
+    delete n.data.rondgang;   // rondgangen, bevindingen en foto's horen bij het origineel
     await Opslag.bewaar(n); meld({id: n.id, stempel: Opslag.stempel(n)});
     stap(`"${naamVan(r)}" gedupliceerd`, [[null, kopie(n)]]);
     $('#zoek').value = ''; await lijst(n.id);
