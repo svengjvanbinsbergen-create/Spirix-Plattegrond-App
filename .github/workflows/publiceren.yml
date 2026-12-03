@@ -40,7 +40,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp -r index.html bewerken.html manifest.json _headers spirix-basis.css css js vendor fonts icons dist/
+          cp -r index.html bewerken.html sw.js manifest.json _headers spirix-basis.css css js vendor fonts icons dist/
+          # werken zonder internet: de versie van sw.js volgt uit de bestanden die nu worden gepubliceerd
+          python3 tools/sw_versie.py dist
           if grep -rniE "service.role|sb_secret_|BEGIN (RSA|OPENSSH) PRIVATE KEY" dist; then echo "Mogelijk geheim gevonden, gestopt."; exit 1; fi
           du -sh dist
 
