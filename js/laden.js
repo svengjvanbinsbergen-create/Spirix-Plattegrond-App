@@ -169,6 +169,7 @@ const Bewaren = (() => {
     await laad('js/status.js');
     await laad('js/plancheck.js');
     await laad('js/routevoorstel.js');
+    await laad('js/wijzigingen.js');
   } catch(e){ document.getElementById('laden').textContent = 'De tekentafel kon niet worden geladen. Herlaad de pagina.'; console.error(e); return; }
   Bewaren._koppel(rec);
   document.getElementById('laden').remove();

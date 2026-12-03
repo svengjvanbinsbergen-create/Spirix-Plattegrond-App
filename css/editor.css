@@ -435,3 +435,10 @@ a.btn{text-decoration:none;color:inherit}
 .rv-balk .rv-kn{display:flex;gap:8px;flex:none}
 .rv-veld{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 @media (max-width:760px){.rv-balk{width:calc(100% - 24px);top:56px;flex-direction:column;align-items:stretch}.rv-balk .rv-kn{justify-content:flex-end}}
+/* wat is er veranderd sinds de vorige vaststelling (wijzigingen.js) */
+.wz{border:1px solid var(--line);border-left:4px solid #d97706;border-radius:var(--r);padding:8px 10px;margin:4px 0 10px;background:#fffaf2}
+.wz .wz-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.wz p{margin:4px 0 0}
+.wz-l{margin:6px 0 0;padding-left:18px;max-height:220px;overflow:auto}
+.wz-l ul{margin:2px 0 4px;padding-left:16px}
+.wz-balk{border-left-color:#d97706}

@@ -185,7 +185,7 @@ const Revisie = {
     if (!s) return;
     const m = Math.max(0, ...[s.revisie, ...andere].map(r => r && typeof r === 'object' ? Math.max(r.laatste || 0, r.status === 'vastgesteld' ? r.versie || 1 : 0) : 0));
     const r = s.revisie && typeof s.revisie === 'object' ? s.revisie : null; if (!r || !m) return;
-    if (r.status === 'vastgesteld' && (r.versie || 1) < m){ s.revisie = {status: 'concept', versie: m + 1, laatste: m, t: new Date().toISOString()}; return; }
+    if (r.status === 'vastgesteld' && (r.versie || 1) < m){ s.revisie = {status: 'concept', versie: m + 1, laatste: m, t: new Date().toISOString()}; if (r.inhoud) s.revisie.inhoud = r.inhoud; return; }
     r.laatste = m; if (r.status === 'concept' && !(r.versie > m)) r.versie = m + 1;
   },
   // "15-10-2026", "5-1-2026", "15/10/2026", "15.10.2026" of "2026-10-15" -> "2026-10-15" (anders '')
@@ -223,7 +223,66 @@ const Revisie = {
   volgende(s){ const v = Revisie.van(s); return v.status === 'vastgesteld' ? v.versie : Math.max(v.versie || 1, Revisie.minimum(s)); },
   // na een wijziging aan een vastgesteld plan: weer concept, met het volgende versienummer
   naWijziging(s){ const v = Revisie.van(s), laatste = Math.max(v.laatste || 0, v.status === 'vastgesteld' ? v.versie : 0);
-    const r = {status: 'concept', versie: Math.max((v.versie || 1) + 1, laatste + 1), t: new Date().toISOString()}; if (laatste) r.laatste = laatste; return r; },
+    const r = {status: 'concept', versie: Math.max((v.versie || 1) + 1, laatste + 1), t: new Date().toISOString()}; if (laatste) r.laatste = laatste;
+    const i = Revisie._inhoudVan(s); if (i) r.inhoud = i; return r; },
+  _inhoudVan(s){ const r = s && s.revisie; return r && typeof r === 'object' && r.inhoud && typeof r.inhoud === 'object' ? r.inhoud : null; },
+  /* Samenvatting van de inhoud bij vaststellen (revisie.inhoud, buiten de vingerafdruk; gaat mee naar het concept dat erna komt).
+     Genoeg om bij opnieuw vaststellen te zeggen wat er sinds de vorige vaststelling veranderde, per gebouwdeel: welke symbolen,
+     routes en ophanglocaties erbij kwamen, weg zijn of verschoven, en of muren, de rest van de tekening, teksten of indeling anders zijn. */
+  inhoud(data){
+    const h = v => { const c = Revisie._canon(v); return c === undefined ? '' : Revisie._cyrb(JSON.stringify(c)); }, r = n => Math.round(+n || 0);
+    const zonder = (o, ks) => { const c = Object.assign({}, o); for (const k of ks) delete c[k]; return c; };
+    const S = data.settings || {};
+    return {v: 1, delen: (data.parts || []).map(p => {
+      const c = Revisie._canon(p, 'part') || {};
+      return {id: p.id, naam: p.name || '', rev: p.rev || '',
+        sym: Object.fromEntries((p.symbols || []).map(x => [x.id, [x.t, r(x.x), r(x.y), h(zonder(x, ['x', 'y']))]])),
+        rt: Object.fromEntries((p.routes || []).map(x => [x.id, h(x)])),
+        loc: Object.fromEntries((p.locations || []).map(x => [x.id, [x.name || '', r(x.x), r(x.y), h(x)]])),
+        muren: h([p.walls, p.openings, p.objects]),
+        rest: h(zonder(c, ['id', 'name', 'rev', 'symbols', 'routes', 'locations', 'walls', 'openings', 'objects', 'checked']))};
+    }), teksten: h(S.texts), blad: h(S.blad), instellingen: h(zonder(S, ['texts', 'blad', 'revisie', 'vastgesteld']))};
+  },
+  /* Wat is er veranderd sinds de vorige vaststelling? oud = revisie.inhoud. naamVan(type) geeft de naam van een symbool.
+     -> {delen: [{i, naam, regels, ids (nieuw of aangepast), weg: [{t, x, y}]}], algemeen: [regels]} (leeg = niets veranderd) */
+  verschil(oud, data, naamVan){
+    const nu = Revisie.inhoud(data), nm = t => (naamVan && naamVan(t)) || t, mv = (n, een, meer) => n === 1 ? een : n + ' ' + meer;
+    const lijstNamen = l => { const t = {}; for (const x of l) t[nm(x)] = (t[nm(x)] || 0) + 1; return Object.entries(t).map(([k, n]) => n > 1 ? `${n}× ${k}` : k).join(', '); };
+    const uit = {delen: [], algemeen: []};
+    nu.delen.forEach((d, i) => {
+      const o = (oud.delen || []).find(x => x.id === d.id), regels = [], ids = [], weg = [];
+      if (!o){ uit.delen.push({i, naam: d.naam, nieuw: true, regels: ['Nieuw gebouwdeel.'], ids: [], weg: []}); return; }
+      if (o.naam !== d.naam) regels.push(`Naam: "${o.naam}" → "${d.naam}".`);
+      const symNieuw = [], symWeg = [], symVer = [], symAnders = [];
+      for (const [id, x] of Object.entries(d.sym)){ const y = o.sym[id];
+        if (!y){ symNieuw.push(x[0]); ids.push(id); continue; }
+        if (y[0] !== x[0] || y[3] !== x[3]){ symAnders.push(x[0]); ids.push(id); }
+        else if (y[1] !== x[1] || y[2] !== x[2]){ symVer.push(x[0]); ids.push(id); } }
+      for (const [id, y] of Object.entries(o.sym)) if (!d.sym[id]){ symWeg.push(y[0]); weg.push({t: y[0], x: y[1], y: y[2]}); }
+      if (symNieuw.length) regels.push(`${mv(symNieuw.length, 'Symbool', 'symbolen')} erbij: ${lijstNamen(symNieuw)}.`);
+      if (symWeg.length) regels.push(`${mv(symWeg.length, 'Symbool', 'symbolen')} weg: ${lijstNamen(symWeg)}.`);
+      if (symVer.length) regels.push(`${mv(symVer.length, 'Symbool', 'symbolen')} verplaatst: ${lijstNamen(symVer)}.`);
+      if (symAnders.length) regels.push(`${mv(symAnders.length, 'Symbool', 'symbolen')} aangepast: ${lijstNamen(symAnders)}.`);
+      const rN = Object.keys(d.rt).filter(id => !(id in o.rt)), rW = Object.keys(o.rt).filter(id => !(id in d.rt)), rA = Object.keys(d.rt).filter(id => id in o.rt && o.rt[id] !== d.rt[id]);
+      ids.push(...rN, ...rA);
+      const rd = [rN.length && `${rN.length} nieuw`, rA.length && `${rA.length} aangepast`, rW.length && `${rW.length} weg`].filter(Boolean);
+      if (rd.length) regels.push(`Vluchtroutes: ${rd.join(', ')}.`);
+      for (const [id, x] of Object.entries(d.loc)){ const y = o.loc[id];
+        if (!y){ regels.push(`Ophanglocatie "${x[0]}" erbij.`); ids.push(id); }
+        else if (y[3] !== x[3]){ regels.push(y[0] !== x[0] ? `Ophanglocatie "${y[0]}" heet nu "${x[0]}".` : y[1] !== x[1] || y[2] !== x[2] ? `Ophanglocatie "${x[0]}" verplaatst.` : `Ophanglocatie "${x[0]}" aangepast (richting of label).`); ids.push(id); } }
+      for (const [id, y] of Object.entries(o.loc)) if (!d.loc[id]){ regels.push(`Ophanglocatie "${y[0]}" weg.`); weg.push({t: 'loc', x: y[1], y: y[2]}); }
+      if (o.muren !== d.muren) regels.push('Muren, deuren, ramen of inrichting gewijzigd.');
+      if (o.rest !== d.rest) regels.push('Rest van de tekening gewijzigd (onderlegger, teksten of vlakken op de kaart, schaal, noorden).');
+      if (o.rev !== d.rev) regels.push(`Revisiedatum: ${o.rev || '(leeg)'} → ${d.rev || '(leeg)'}.`);
+      if (regels.length) uit.delen.push({i, naam: d.naam, regels, ids, weg});
+    });
+    for (const o of oud.delen || []) if (!nu.delen.some(d => d.id === o.id)) uit.delen.push({i: -1, naam: o.naam, regels: ['Gebouwdeel weggehaald.'], ids: [], weg: []});
+    // leeg bij vaststellen = nog de standaard (de tekentafel vult teksten en indeling pas bij het openen in): niet als wijziging tellen
+    if (oud.teksten && oud.teksten !== nu.teksten) uit.algemeen.push('Instructieteksten gewijzigd.');
+    if (oud.blad && oud.blad !== nu.blad) uit.algemeen.push('Indeling van het blad gewijzigd.');
+    if (oud.instellingen !== nu.instellingen) uit.algemeen.push('Instellingen gewijzigd (bijv. bedrijfsnaam, adres, symboolgrootte, tweetalig).');
+    return uit;
+  },
   /* De status kiezen (startscherm en tekentafel gebruiken allebei dit). keuze = {vast, datum, versie, door, naam (projectnaam, als bekend)}.
      Geeft {fout} als het niet mag, anders {status, gewijzigd}. Vaststellen legt de vingerafdruk van de inhoud vast. De revisiedatum
      per gebouwdeel blijft; de datum van vaststellen staat apart onderaan ("Vastgesteld op …").
@@ -240,13 +299,14 @@ const Revisie = {
       s.vastgesteld = door;
       // pas: 1 = vastgesteld met een blad dat zichzelf passend maakt (legenda); oudere vaststellingen drukken precies zoals ze toen waren
       nieuw = {status: 'vastgesteld', datum, versie, laatste: versie, t, pas: 1};
-      s.revisie = nieuw; nieuw.hash = Revisie.hash(data);
+      s.revisie = nieuw; nieuw.hash = Revisie.hash(data); nieuw.inhoud = Revisie.inhoud(data);
       const druk = Revisie.drukNaam(data, keuze.naam); if (druk) nieuw.bedrijf = druk;
     } else {
       if (oud.status === 'concept' && !oud.oud) return {gewijzigd: false};
       nieuw = oud.status === 'vastgesteld' ? Revisie.naWijziging(s) : {status: 'concept', t};
       if (oud.status === 'concept' && oud.versie) nieuw.versie = oud.versie;
       if (oud.status === 'concept' && oud.laatste) nieuw.laatste = oud.laatste;
+      const i = Revisie._inhoudVan(s); if (i) nieuw.inhoud = i;
       s.revisie = nieuw;
     }
     return {gewijzigd: true, status: nieuw};

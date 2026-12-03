@@ -27,7 +27,7 @@ const STATUS = (() => {
     }
     try { const T = S(); if (!T.texts && typeof DEFAULT_TEXTS !== 'undefined') T.texts = JSON.parse(JSON.stringify(DEFAULT_TEXTS)); if (typeof BLAD !== 'undefined'){ BLAD.sjabloon(false); BLAD.sjabloon(true); } } catch(e){}   // eslint-disable-line no-undef
     // (en de afgedrukte bedrijfsnaam vastleggen als die nog niet bij de vaststelling stond; bewaard bij de volgende keer bewaren)
-    const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld'){ r.hash = Revisie.hash(DATA); if (typeof r.bedrijf !== 'string' && Revisie.drukNaam(DATA)) r.bedrijf = Revisie.drukNaam(DATA); }
+    const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld'){ r.hash = Revisie.hash(DATA); if (r.inhoud) r.inhoud = Revisie.inhoud(DATA); if (typeof r.bedrijf !== 'string' && Revisie.drukNaam(DATA)) r.bedrijf = Revisie.drukNaam(DATA); }
     bijPiek();
   }
 
@@ -55,6 +55,7 @@ const STATUS = (() => {
           <div class="field" style="width:110px"><label for="seVersie">Versie</label><input type="number" id="seVersie" min="1" max="999" step="1"></div></div>
           <div class="field"><label for="seDoor">Vastgesteld door (komt onderaan op de plattegronden)</label><input type="text" id="seDoor" maxlength="80" placeholder="bijv. QHSE-manager"></div>
           <p class="muted" id="seHint" style="margin:0 0 6px"></p></div>
+        <div id="seWijz"></div>
         <p class="muted" style="margin:6px 0 12px">De status staat onderaan op elk blad; een concept krijgt daar ook de markering CONCEPT. Wijzig je een vastgesteld plan (ook "vastgesteld door"), dan wordt het vanzelf weer concept met het volgende versienummer.</p>
         <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" type="button" data-x>Annuleren</button><button class="btn primary" id="seKnop">Opslaan</button></div></div></form>`;
       document.body.appendChild(d);
@@ -83,6 +84,9 @@ const STATUS = (() => {
     $('#seDatum').value = v.status === 'vastgesteld' ? v.datum || '' : Revisie.vandaag(); $('#seVersie').value = Revisie.volgende(S()); $('#seDoor').value = S().vastgesteld || '';
     $('#seVersie').setCustomValidity(''); $('#seVersie').oninput = () => $('#seVersie').setCustomValidity('');
     $('#seHint').textContent = (v.laatste ? `Laatst vastgestelde versie: ${v.laatste}. Opnieuw vaststellen kan met versie ${Revisie.minimum(S())} of hoger. ` : '') + 'De datum van vaststellen staat onderaan op elk blad ("Vastgesteld op …"); de revisiedatum per gebouwdeel blijft.';
+    // wat er sinds de vorige vaststelling veranderde (wijzigingen.js), met "Op de kaart"
+    try { const w = $('#seWijz'); w.innerHTML = typeof WIJZIGINGEN !== 'undefined' ? WIJZIGINGEN.html() : '';   // eslint-disable-line no-undef
+      const k = $('#wzKaart'); if (k) k.onclick = () => { d.close(); WIJZIGINGEN.toon(); }; } catch(e){}   // eslint-disable-line no-undef
     bij(); d.showModal(); d.querySelector('input[name=seStatus]:checked').focus();
   }
   const melding = t => { try { NAV.toast(t, {sluit: true, ms: 9000}); } catch(e){ try { flash(t); } catch(x){} } };
