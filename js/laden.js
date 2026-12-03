@@ -6,6 +6,9 @@
      de andere versie laden of de eigen versie bewaren.
    - Project in een ander tabblad verwijderd: niet stilletjes opnieuw aanmaken, maar melden (met reservekopie).
    Een BroadcastChannel meldt de andere tabbladen meteen dat er bewaard of verwijderd is. */
+// de versie van de app waaruit deze pagina komt ("?v=..." achter laden.js, gezet door tools/sw_versie.py): de scripts van de
+// tekentafel komen uit dezelfde versie (zie sw.js), nooit een mengsel van een oude pagina en nieuwe scripts
+const APP_VERSIE = (() => { try { const v = new URL(document.currentScript.src).searchParams.get('v'); return /^[0-9a-f]{16}$/.test(v || '') ? v : ''; } catch(e){ return ''; } })();
 const Bewaren = (() => {
   const q = new URLSearchParams(location.search), id = q.get('p');
   // de status van het plan zoals die in de opslag stond toen dit tabblad laadde of bewaarde: zo zie je bij een conflict of een
@@ -195,7 +198,7 @@ const Bewaren = (() => {
   if (!String(d.settings.bedrijf || '').trim()) d.settings.bedrijf = Revisie.drukNaam(d, rec.naam);   // dezelfde schrijfwijze als bij vaststellen
   if (!d.parts.some(p => !p.calOnly)){ location.replace('./?p=' + encodeURIComponent(rec.id) + '&toevoegen=1'); return; }
   document.getElementById('plan-data').textContent = JSON.stringify(d);
-  const laad = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.body.appendChild(s); });
+  const laad = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src + (APP_VERSIE ? '?v=' + APP_VERSIE : ''); s.onload = res; s.onerror = rej; document.body.appendChild(s); });
   try {
     await laad('js/editor.js');
     await laad('js/blad.js');
