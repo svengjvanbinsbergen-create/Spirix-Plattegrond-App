@@ -132,6 +132,17 @@ const naarKaart = (pg, x, y) => pg.evaluate(([x, y]) => { const m = mapCTM(), q 
       ok(tb.terug === '0px' || tb.terug === '', 'toetsenbord dicht: het blad weer onderaan', tb.terug);
       await e.evaluate(() => Bewaren.nu());
       ok(await e.evaluate(async () => (await Opslag.lees('tab')).data.parts[0].locations[0].name) === 'Kantine 1e', 'bewaard');
+      // een tik die de browser naar een muurknooppunt in de buurt trekt (23 px ernaast) kiest dat knooppunt niet; een tik er precies op wel
+      const tik = await e.evaluate(() => { WERKRUIMTE.zet && document.querySelectorAll('.wr-open').forEach(x => x.classList.remove('wr-open'));
+        setWallEdit(true); setTool('select'); sel = []; render();
+        const vang = Element.prototype.setPointerCapture; Element.prototype.setPointerCapture = function(id){ try { vang.call(this, id); } catch(x){} };   // nagebootste vinger: geen echte pointer
+        const c = document.querySelector('circle[data-node="b"]'), q = c.ownerSVGElement.createSVGPoint(); q.x = +c.getAttribute('cx'); q.y = +c.getAttribute('cy'); const m = q.matrixTransform(c.getScreenCTM());
+        const druk = (dx, dy) => { const el = document.querySelector('circle[data-node="b"]'); el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: m.x + dx, clientY: m.y + dy, button: 0, buttons: 1 }));
+          window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: m.x + dx, clientY: m.y + dy })); document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: m.x + dx, clientY: m.y + dy })); return sel.join(','); };
+        const uit = { ver: druk(-23, 0) }; sel = []; render(); uit.dicht = druk(3, 2); sel = []; render(); Element.prototype.setPointerCapture = vang; return uit; });
+      ok(tik.ver !== 'b', 'tik 23 px naast een muurknooppunt: het knooppunt wordt niet gekozen', tik);
+      ok(tik.dicht === 'b', 'tik op het muurknooppunt zelf: gekozen', tik);
+      ok(await e.evaluate(async () => JSON.stringify((await Opslag.lees('tab')).data.parts[0].walls.nodes.find(n => n.id === 'b'))) === JSON.stringify({ id: 'b', x: 1500, y: 100 }), 'het knooppunt is niet verschoven');
       await ctx.close(); }
 
     console.log('== vastgesteld plan op een tablet: openen en panelen verandert niets');

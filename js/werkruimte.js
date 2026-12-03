@@ -71,6 +71,28 @@ const WERKRUIMTE = (() => {
   }
   if (window.visualViewport){ window.visualViewport.addEventListener('resize', () => blad()); window.visualViewport.addEventListener('scroll', () => blad()); }
   if (rechts) rechts.addEventListener('focusin', () => setTimeout(() => blad(), 0));
+  // aanraken: een muurknooppunt alleen kiezen als de vinger er echt op tikt (hooguit KNOOP_PX van het midden). Een vinger is breed en
+  // de browser kan een tik naar een greep in de buurt trekken; zeker vlak na het tekenen van een muur koos een tik 23 px ernaast het
+  // nieuwe knooppunt. Verder weg: de tik gaat naar wat eronder ligt (de muur, een symbool of de lege kaart).
+  const KNOOP_PX = 12, doorgegeven = new WeakSet();
+  document.addEventListener('pointerdown', ev => {
+    if (ev.pointerType !== 'touch' || doorgegeven.has(ev)) return;
+    const c = ev.target && ev.target.closest ? ev.target.closest('circle[data-node]') : null; if (!c) return;
+    const m = c.getScreenCTM && c.getScreenCTM(); if (!m) return;
+    const q = c.ownerSVGElement.createSVGPoint(); q.x = +c.getAttribute('cx'); q.y = +c.getAttribute('cy'); const mid = q.matrixTransform(m);
+    const straal = (+c.getAttribute('r') || 0) * Math.hypot(m.a, m.b);   // een gekozen knooppunt heeft een grotere greep: die blijft heel
+    if (Math.hypot(ev.clientX - mid.x, ev.clientY - mid.y) <= Math.max(KNOOP_PX, straal + 3)) return;
+    ev.stopImmediatePropagation(); ev.preventDefault();
+    const knopen = [...c.ownerSVGElement.querySelectorAll('circle[data-node]')], oud = knopen.map(k => k.style.pointerEvents);
+    knopen.forEach(k => { k.style.pointerEvents = 'none'; });
+    const onder = document.elementFromPoint(ev.clientX, ev.clientY);
+    knopen.forEach((k, i) => { k.style.pointerEvents = oud[i]; });
+    if (!onder) return;
+    const kopie = new PointerEvent('pointerdown', {bubbles: true, cancelable: true, composed: true, pointerId: ev.pointerId, pointerType: 'touch', isPrimary: ev.isPrimary,
+      clientX: ev.clientX, clientY: ev.clientY, screenX: ev.screenX, screenY: ev.screenY, button: ev.button, buttons: ev.buttons, width: ev.width, height: ev.height, pressure: ev.pressure,
+      shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, altKey: ev.altKey, metaKey: ev.metaKey});
+    doorgegeven.add(kopie); onder.dispatchEvent(kopie);
+  }, true);
   // Bekijken: geen panelen
   new MutationObserver(() => { if (VIEWMODE){ zet('links', false); zet('rechts', false); } }).observe(body, {attributes: true, attributeFilter: ['class']});
   tel();
