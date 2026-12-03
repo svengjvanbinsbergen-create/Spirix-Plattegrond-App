@@ -69,7 +69,10 @@ const STATUS = (() => {
         if (proef.fout){ const x = $('#seVersie'); x.setCustomValidity(proef.fout); x.reportValidity(); x.focus(); x.select(); return; }
         d.close();
         if (!proef.gewijzigd) return;
-        pushUndo(); const nieuw = Revisie.kies(DATA, keuze).status; bijPiek(); markDirty(); toon(); herteken(); try { renderProps(); } catch(e){}   // eslint-disable-line no-undef
+        pushUndo();
+        // vaststellen: de passend gemaakte legenda in de indeling vastleggen (zit dan in de vingerafdruk)
+        if (vast) try { if (typeof BLAD !== 'undefined' && BLAD.legendaVastleggen) BLAD.legendaVastleggen(); } catch(e){}   // eslint-disable-line no-undef
+        const nieuw = Revisie.kies(DATA, keuze).status; bijPiek(); markDirty(); toon(); herteken(); try { renderProps(); } catch(e){}   // eslint-disable-line no-undef
         // (de revisiedatum in het paneel volgt de datum van vaststellen)
         melding(vast ? `Vastgesteld: versie ${nieuw.versie}, ${Revisie.dag(nieuw.datum)}. Dat staat nu onderaan op elk blad.` : `Het plan is concept${nieuw.versie ? ', versie ' + nieuw.versie : ''}. Op het blad staat nu CONCEPT.`);
       };

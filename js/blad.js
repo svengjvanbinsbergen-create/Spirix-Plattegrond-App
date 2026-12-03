@@ -177,6 +177,22 @@ const BLAD = (() => {
       return {kol: k0, g: g0};
     });
   }
+  /* bij Vaststellen: wat de legenda zelf passend maakte (kolommen, lettergrootte) vastleggen in de indeling. Dan zit het in de
+     vingerafdruk en drukt elke versie hetzelfde af, ook als de manier van passend maken later verandert. Eén maat voor alle bladen:
+     de meeste kolommen en de kleinste letter die op een van de gebouwdelen nodig was. Geeft het aantal aangepaste legenda's. */
+  function legendaVastleggen(){
+    let n = 0;
+    for (const cal of [false, true]){
+      const T = sjabloon(cal), list = alleBladen(cal);
+      for (const b of T.blokken.filter(x => x.type === 'legenda')){
+        const k = bladenVoor(b, list).map(([p, o]) => legendaKeuze(T, b, p, o, cal, cal ? calLegendHTML(p) : legendHTML(p)));
+        if (!k.length) continue;
+        const kol = Math.max(...k.map(x => x.kol)), g = Math.min(...k.map(x => x.g));
+        if (kol !== Math.max(1, b.kolommen || 1) || Math.abs(g - (b.grootte || 3.5)) > 1e-9){ b.kolommen = kol; b.grootte = Math.round(g * 100) / 100; n++; }
+      }
+    }
+    return n;
+  }
   // de lettergrootte van een tekstvak zoals hij wordt afgedrukt, in mm op het papier zelf (plancheck)
   function tekstOpPapier(b, p, o){
     const T = sjabloon(false), k = tweetalig(b) ? tekstKeuze(T, b, p, o, false) : null;
@@ -929,6 +945,7 @@ const BLAD = (() => {
     const oud = DATA.settings && DATA.settings.blad; const uit = r0.apply(this, arguments);
     if (oud){ const nu = DATA.settings.blad = DATA.settings.blad || {}; for (const k of Object.keys(oud)) if (!(k in nu)) nu[k] = oud[k]; }
     return uit; }; }
+  B.legendaVastleggen = legendaVastleggen;
   B.sjabloon = sjabloon; B.bladHTML = bladHTML; B.overloop = overloop; B.tekstOpPapier = tekstOpPapier; B.MIN_LEES = MIN_LEES;
   B.merkStap = () => { if (undoStack.length) merk(undoStack[undoStack.length - 1]); };   // plancheck: deze tekenstap mag ook in het afdrukscherm ongedaan   // plancheck.js: tekst die niet past
   // Ctrl+Z op de tekentafel raakte de indeling van het blad: laat dat zien in plaats van het stil terug te draaien op de achtergrond
