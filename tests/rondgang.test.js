@@ -142,12 +142,12 @@ const rij = (pg, id) => `#rgPaneel [data-rgi="${id}"]`;
       ok(/Eerdere rondgangen/.test(await e.textContent('#rgPaneel')) && /Open punten\s*\(2\)/.test(await e.textContent('#rgPaneel')), 'paneel: eerdere rondgang erbij, de open punten blijven staan');
       // verslag
       const [pop] = await Promise.all([ctx.waitForEvent('page'), e.click('#rgPaneel .rg-eerder [data-rgv]')]);
-      await pop.waitForLoadState(); const vt = await pop.evaluate(() => document.body.innerText);
+      await pop.waitForLoadState(); await pop.waitForFunction(() => document.body && /Rondgang/.test(document.body.innerText), null, { timeout: 10000 }).catch(() => {}); const vt = await pop.evaluate(() => document.body.innerText);
       ok(/Rondgang Rondgang BV/.test(vt) && /J\. de Vries/.test(vt) && /Vastgesteld, versie 3/.test(vt), 'verslag: kop, door wie, plattegrond vastgesteld versie 3', vt.slice(0, 300));
       ok(/Brandblusser\s+Blusmiddelen en brandmelders\s+In orde/.test(vt) && /AED\s+EHBO en AED\s+Afwijking/.test(vt) && /Brandslanghaspel\s+Blusmiddelen en brandmelders\s+Niet gecontroleerd/.test(vt), 'verslag: per onderdeel in orde, afwijking of niet gecontroleerd (ook de Loods)', vt);
       await pop.waitForFunction(() => { const i = document.querySelector('img.foto'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 5000 }).catch(() => {});
       ok(/AED-kast leeg/.test(vt) && /Pallets voor de nooduitgang/.test(vt) && await pop.evaluate(() => { const i = document.querySelectorAll('img.foto'); return i.length === 1 && i[0].naturalWidth === 1280; }), 'verslag: bevindingen met foto');
-      ok(/Controlegetal\s+sha256:[0-9a-f]{64} \(klopt\)/.test(vt), 'verslag: controlegetal klopt');
+      ok(/Controlegetal\s+klopt\s+sha256:[0-9a-f]{64}/.test(vt) && /per ongeluk/.test(vt) && /PDF of afdruk/.test(vt), "verslag: controlegetal groot in beeld, klopt, met uitleg wat het wel en niet bewijst");
       ok(/Niet in deze rondgang/.test(vt) && /Loods: 1 voorziening voor de brandweer/.test(vt) && /"Terrein" staat alleen op de brandweerplattegrond/.test(vt), 'verslag: wat er niet bij hoort en waarom (brandweervoorziening, gebouwdeel alleen voor de brandweer)', vt.slice(-700));
       if (shots) await pop.screenshot({ path: path.join(shots, 'rondgang-verslag.png'), fullPage: true });
       await pop.close();
@@ -321,9 +321,36 @@ const rij = (pg, id) => `#rgPaneel [data-rgi="${id}"]`;
       await pg.setInputFiles('#fImport', bkPad); await pg.waitForTimeout(1200); fs.unlinkSync(bkPad);
       const terug = await pg.evaluate(async fid => { const r = (await Opslag.alle()).find(x => /hersteld/.test(x.naam)); if (!r) return null; const b = await Fotos.lees(r.id, fid); return { id: r.id, blob: !!b, rg: !!r.data.rondgang }; }, fid);
       ok(terug && terug.blob && terug.rg, 'reservekopie teruggezet: rondgang en foto\'s er weer', terug);
+      // een reservekopie waarin een foto ontbreekt: terugzetten lukt, met een duidelijke melding
+      { const bk2 = JSON.parse(JSON.stringify(bk)); delete bk2.fotos[fid]; const p2 = path.join(require('os').tmpdir(), 'rondgang-test-kopie2.json'); fs.writeFileSync(p2, JSON.stringify(bk2));
+        await pg.setInputFiles('#fImport', p2); const mt = await pg.waitForSelector('#dlgMelding[open]', { timeout: 5000 }).then(() => pg.textContent('#mTekst')).catch(() => ''); fs.unlinkSync(p2);
+        ok(/één foto van de rondgang ontbreekt in deze reservekopie/.test(mt), 'reservekopie zonder een van de foto\'s: teruggezet, met een melding dat er een foto ontbreekt', mt);
+        await pg.click('#mJa').catch(() => {});
+        const r2 = await pg.evaluate(async () => { const l = (await Opslag.alle()).filter(x => /hersteld/.test(x.naam)); for (const r of l) if (!(await Fotos.vanProject(r.id)).length){ await Opslag.verwijder(r.id); return true; } return false; }); ok(r2, 'het project zonder foto staat er (en is weer opgeruimd)'); }
       // project definitief weg: de foto's ook
       const weg = await pg.evaluate(async id => { await Opslag.verwijder(id); await new Promise(r => setTimeout(r, 300)); return (await Fotos.vanProject(id)).length; }, terug && terug.id);
       ok(weg === 0, 'project definitief verwijderd: zijn foto\'s ook', weg);
+      const wz = await pg.evaluate(async () => { const b = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }); await Fotos.bewaar('bestaatniet', 'fwees1', b);
+        const ids = new Set((await Opslag.alle()).map(r => r.id)); const vers = await Fotos.wezen(ids); const oud = await Fotos.wezen(ids, -1000); return { vers, oud, nog: !!(await Fotos.lees('bestaatniet', 'fwees1')), rg: (await Fotos.vanProject('rgoud')).length }; });
+      ok(wz.vers === 0 && wz.oud === 1 && !wz.nog && wz.rg > 0, 'foto\'s zonder project (afgebroken terugzetten): na een uur opgeruimd, die van bestaande projecten niet', wz);
+      // het controlegetal: een verwisselde foto en een weggehaalde momentopname vallen op
+      { const t = await open(ctx, srv.basis, 'rgoud', pfout);
+        const sn = await t.evaluate(() => { const q = DATA.rondgang.rondes[0].verslag.punten.find(x => x.id === 'po'); return q && q.fotoSom && q.fotoSom[0]; });
+        ok(/^[0-9a-f]{64}$/.test(sn || ''), 'de momentopname bevat de SHA-256 van elke foto', sn);
+        await t.evaluate(async id => { const c = document.createElement('canvas'); c.width = 50; c.height = 50; c.getContext('2d').fillRect(0, 0, 50, 50); const b = await new Promise(r => c.toBlob(r, 'image/jpeg')); await Fotos.bewaar(Bewaren.id, id, b); }, fid);
+        let h = await t.evaluate(() => RONDGANG.verslagHTML('oud1'));
+        ok(/foto ontbreekt of is na het afronden veranderd/.test(h) && !/<b class="ok">klopt/.test(h), 'een foto met dezelfde naam maar andere inhoud: het verslag waarschuwt', h.match(/<p class="let">[^<]*/g));
+        await t.evaluate(() => { const r = DATA.rondgang.rondes[0]; delete r.verslag; delete r.controle; markDirty(); return Bewaren.nu(); }); await t.close();
+        const t2 = await open(ctx, srv.basis, 'rgoud', pfout); await t2.waitForTimeout(800);
+        const m2 = await t2.evaluate(async () => ({ v: !!DATA.rondgang.rondes[0].verslag, h: await RONDGANG.verslagHTML('oud1') }));
+        ok(!m2.v && /verslag ontbreekt of is gewijzigd/.test(m2.h), 'momentopname weggehaald (v2): niet stil opnieuw gemaakt, het verslag zegt "verslag ontbreekt of is gewijzigd"', m2.v);
+        await t2.close(); }
+      // de foto-opslag bestaat al, maar zonder store (half aangemaakt): de app maakt hem alsnog
+      { const c2 = await br.newContext(); const q2 = await c2.newPage(); await q2.goto(srv.basis + '/manifest.json');
+        await q2.evaluate(() => new Promise(r => { const o = indexedDB.open('spirix-plattegrond-fotos', 1); o.onsuccess = () => { o.result.close(); r(); }; }));
+        await q2.goto(srv.basis + '/index.html');
+        const st = await q2.evaluate(async () => { const b = new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' }); await Fotos.bewaar('x', 'ftest1', b); const l = await Fotos.lees('x', 'ftest1'); return !!l && l.size; });
+        ok(st === 4, 'foto-opslag zonder store: een versie hoger geopend, store gemaakt, foto bewaard', st); await c2.close(); }
       // foto toevoegen bij een (bijna) volle opslag: navigator.storage.estimate zegt nee, dan een melding in het venster, geen foto
       { const z = await open(ctx, srv.basis, 'rg', pfout); await z.click('#bRondgang'); await z.waitForSelector('#rgPaneel .rg-lijst');
         await z.evaluate(() => { window.__est = navigator.storage.estimate; navigator.storage.estimate = async () => ({ quota: 50e6, usage: 49e6 }); });
@@ -337,6 +364,9 @@ const rij = (pg, id) => `#rgPaneel [data-rgi="${id}"]`;
         await z.fill('#rgdTekst', 'met foto'); await z.click('#rgdJa'); await z.waitForTimeout(500);
         const fb = await z.evaluate(() => ({ open: !!document.querySelector('#dlgRondgang[open]'), m: document.getElementById('rgdMelding').textContent, n: ((DATA.rondgang && DATA.rondgang.punten) || []).filter(q => q.tekst === 'met foto').length }));
         ok(fb.open && /opslag van deze browser is vol/.test(fb.m) && fb.n === 0, 'foto bewaren lukt niet: venster blijft open met melding, niets half bewaard', fb);
+        await z.setInputFiles('#rgdFile', foto); await z.waitForFunction(() => /geen ruimte/.test(document.getElementById('rgdMelding').textContent), null, { timeout: 8000 }).catch(() => {});
+        const nog = await z.evaluate(() => ({ m: document.getElementById('rgdMelding').textContent, n: document.querySelectorAll('#rgdFotos img').length }));
+        ok(/geen ruimte meer/.test(nog.m) && nog.n === 1, 'daarna nog een foto: meteen "geen ruimte" (ook als storage.estimate te ruim schat)', nog);
         await z.evaluate(() => { Fotos.bewaar = window.__fb; }); await z.click('#rgdJa'); await z.waitForSelector('#dlgRondgang', { state: 'hidden' });
         ok(await z.evaluate(() => DATA.rondgang.punten.filter(q => q.tekst === 'met foto' && q.fotos && q.fotos.length === 1).length === 1), 'weer ruimte: dezelfde bevinding met foto bewaard');
         await z.evaluate(() => { DATA.rondgang.punten = DATA.rondgang.punten.filter(q => q.tekst !== 'met foto'); markDirty(); return Bewaren.nu(); }); await z.close(); }
@@ -383,6 +413,12 @@ const rij = (pg, id) => `#rgPaneel [data-rgi="${id}"]`;
         const B = { v: 2, rondes: [{ id: 'r1', start: T('00'), plan: {}, vinkjes: { dh: { y1: { s: 'ok', t: T('05') }, y2: { s: 'afw', t: T('20') }, y3: { s: 'ok', t: T('40') } } } }], punten: [], weg: [], log: [] };
         const z = RONDGANG.samengevoegd(A, B), af = z.rondes.find(r => r.id === 'r1'), op = z.rondes.find(r => !r.eind);
         return { af: Object.keys(af.vinkjes.dh || {}).join(','), controle: af.controle, open: op ? Object.entries(op.vinkjes.dh || {}).map(([k, v]) => k + ':' + v.s).join(',') : null }; });
+      const dv = await e.evaluate(() => { const T = s => '2026-12-01T10:' + s + ':00.000Z', q = (w, tekst) => ({ id: 'p1', ronde: 'r1', deel: 'dh', x: 1, y: 1, tekst, t: T('01'), w });
+        const weg = { v: 2, rondes: [], punten: [], weg: ['p1'], log: [{ t: T('20'), soort: 'verwijderd', punt: 'p1' }] };
+        const later = RONDGANG.samengevoegd(weg, { v: 2, rondes: [], punten: [q(T('30'), 'later bewerkt')], weg: [], log: [] });
+        const eerder = RONDGANG.samengevoegd({ v: 2, rondes: [], punten: [q(T('10'), 'eerder bewerkt')], weg: [], log: [] }, weg);
+        return { later: later.punten.map(x => x.tekst).join(), laterWeg: later.weg.join(), eerder: eerder.punten.length, eerderWeg: eerder.weg.join() }; });
+      ok(dv.later === 'later bewerkt' && dv.laterWeg === '' && dv.eerder === 0 && dv.eerderWeg === 'p1', 'verwijderd in het ene tabblad, bewerkt in het andere: het laatste wint', dv);
       ok(m.af === 'y1' && m.controle === 'sha256:x' && m.open === 'y2:afw,y3:ok', 'afgeronde rondgang blijft gelijk aan de momentopname; een vinkje van een ander tabblad (ervoor of erna) gaat naar een rondgang die bezig is, niet stil verloren', m);
       await e.close(); await ctx.close(); }
 

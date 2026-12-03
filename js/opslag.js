@@ -88,14 +88,24 @@ const Fotos = (() => {
   const DB = 'spirix-plattegrond-fotos', ST = 'fotos';
   const ID = /^f[a-z0-9]{4,40}$/, DATAURL = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
   let dbP = null;
+  // openen; bestaat de database wel maar mist de store (half aangemaakt, of door iets anders aangemaakt), dan een versie hoger
+  // openen en de store alsnog maken
+  function openMet(versie){
+    return new Promise((res, rej) => {
+      const r = versie ? indexedDB.open(DB, versie) : indexedDB.open(DB);
+      r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains(ST)){ const s = db.createObjectStore(ST, {keyPath: 'sleutel'}); s.createIndex('project', 'project'); } };
+      r.onsuccess = () => { const db = r.result; db.onversionchange = () => { db.close(); dbP = null; }; res(db); };
+      r.onerror = () => rej(r.error);
+      r.onblocked = () => rej(new Error('foto-opslag geblokkeerd door een ander tabblad'));
+    });
+  }
   function open(){
     if (dbP) return dbP;
-    dbP = new Promise((res, rej) => {
-      const r = indexedDB.open(DB, 1);
-      r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains(ST)){ const s = db.createObjectStore(ST, {keyPath: 'sleutel'}); s.createIndex('project', 'project'); } };
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => { dbP = null; rej(r.error); };
-    });
+    dbP = (async () => {
+      let db = await openMet(0);
+      if (!db.objectStoreNames.contains(ST)){ const v = db.version + 1; db.close(); db = await openMet(v); }
+      return db;
+    })().catch(e => { dbP = null; throw e; });
     return dbP;
   }
   async function tx(mode, fn){
@@ -119,6 +129,11 @@ const Fotos = (() => {
     lees: (project, id) => geldig(id) ? tx('readonly', s => s.get(sleutel(project, id))).then(r => r ? r.blob : null) : Promise.resolve(null),
     verwijder: (project, id) => tx('readwrite', s => s.delete(sleutel(project, id))),
     vanProject,
+    // foto's van een project dat niet (meer) bestaat (bijv. een terugzetten dat halverwege werd afgebroken): weg, als ze ouder
+    // zijn dan een uur (een terugzetten dat nu in een ander tabblad bezig is, blijft ongemoeid)
+    wezen: (bestaand, ouderDan = 3600e3) => { const grens = new Date(Date.now() - ouderDan).toISOString(); let n = 0;
+      return tx('readwrite', s => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return; const v = c.value;
+        if (!bestaand.has(v.project) && (v.t || '') < grens){ c.delete(); n++; } c.continue(); }; }).then(() => n); },
     verwijderProject: project => tx('readwrite', s => { const r = s.index('project').openKeyCursor(IDBKeyRange.only(project)); r.onsuccess = () => { const c = r.result; if (c){ s.delete(c.primaryKey); c.continue(); } }; }),
     // voor een reservekopie: {id: data-URL}
     async alsData(project){ const uit = {}; let l = []; try { l = await vanProject(project); } catch(e){ return uit; } for (const r of l) if (geldig(r.id) && r.blob) uit[r.id] = await naarData(r.blob); return uit; },

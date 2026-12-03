@@ -127,26 +127,45 @@ const RONDGANG = (() => {
       }
       q.fotos = nieuw; if (!nieuw.length) delete q.fotos;
     }
-    for (const rd of Array.isArray(r.rondes) ? r.rondes : []) if (rd.eind && !rd.verslag){ await vastleggen(rd, true); anders = true; }
+    // alleen gegevens uit de vorige versie (v1) krijgen achteraf een momentopname. Ontbreekt die bij v2, dan is hij weggehaald:
+    // dat moet in het verslag te zien zijn, niet stil worden hersteld.
+    if (r.v !== 2) for (const rd of Array.isArray(r.rondes) ? r.rondes : []) if (rd.eind && !rd.verslag){ await vastleggen(rd, true); anders = true; }
+    if (r.v !== 2) anders = true;
     if (!Array.isArray(r.log)){ r.log = []; anders = true; }
     if (anders){ r.v = 2; opgeslagen(); if (aan) paneel(); }
   }
   // past er nog een foto bij in deze browser?
-  async function ruimte(n){ try { const e = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; if (e && e.quota && e.quota - e.usage < n + 5e6) return false; } catch(e){} return true; }
+  // navigator.storage.estimate is een schatting (Chromium noemt vaak een quotum dat in de praktijk niet haalbaar is, en negeert
+  // een kleiner quotum voor deze site). Daarom ook onthouden: is bewaren net mislukt omdat de opslag vol is, dan de komende
+  // minuut meteen nee zeggen tegen een nieuwe foto (tot er iets is opgeruimd of een foto toch weer lukt).
+  let volTot = 0;
+  async function ruimte(n){
+    if (Date.now() < volTot) return false;
+    try { const e = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; if (e && e.quota && e.quota - e.usage < n + 5e6) return false; } catch(e){}
+    return true;
+  }
   // foto's die nergens meer naar verwezen worden (geen bevinding, geen verslag): weg
   async function opruimen(ids){
     const nog = new Set(); for (const q of punten()) for (const f of fotoIds(q)) nog.add(f);
     for (const rd of rondes()) for (const q of (rd.verslag && rd.verslag.punten) || []) for (const f of q.fotos || []) nog.add(f);
-    for (const id of ids) if (!nog.has(id)){ try { await Fotos.verwijder(PID(), id); } catch(e){} const u = URLS.get(id); if (u){ URL.revokeObjectURL(u); URLS.delete(id); } }
+    for (const id of ids) if (!nog.has(id)){ try { await Fotos.verwijder(PID(), id); volTot = 0; } catch(e){} const u = URLS.get(id); if (u){ URL.revokeObjectURL(u); URLS.delete(id); } }
   }
 
   /* ---------- momentopname bij afronden ---------- */
+  const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  // de inhoud van een foto (de bytes), voor in de momentopname: een verwisselde foto valt dan op
+  async function fotoSom(f){
+    try { const b = Fotos.isData(f) ? Fotos.naarBlob(f) : Fotos.geldig(f) ? await Fotos.lees(PID(), f) : null; if (!b) return '';
+      return hex(await crypto.subtle.digest('SHA-256', await b.arrayBuffer())); } catch(e){ return ''; }
+  }
+  // voor het verslag: ook een foto die (nog) niet naar de foto-opslag kon, telt mee
+  const fotosVoorVerslag = q => (q && Array.isArray(q.fotos) ? q.fotos : []).filter(f => Fotos.geldig(f) || Fotos.isData(f));
   async function som(v){
     const s = vast(v);
-    try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return 'sha256:' + [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+    try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return 'sha256:' + hex(b); }
     catch(e){ return 'cyrb:' + Revisie._cyrb(s); }
   }
-  async function vastleggen(rd, achteraf){
+  async function vastleggen(rd, achteraf, tussen){
     const eind = rd.eind || nu(), lijst = [], ps = [];
     for (const p of ontrDelen()) for (const it of items(p)){ const v = rd.vinkjes && rd.vinkjes[p.id] && rd.vinkjes[p.id][it.id];
       lijst.push({deel: p.id, deelNaam: p.name || '', id: it.id, naam: it.naam, groep: it.groep, s: (v && v.s) || '', t: (v && v.s && v.t) || ''}); }
@@ -154,8 +173,9 @@ const RONDGANG = (() => {
     punten().forEach((q, i) => {
       if (!(q.ronde === rd.id || (q.t <= eind && (!q.af || q.af >= rd.start)))) return;
       const p = DATA.parts.find(x => x.id === q.deel), it = p && q.item && items(p).find(x => x.id === q.item);
-      ps.push({id: q.id, nr: i + 1, deel: q.deel, deelNaam: p ? p.name || '' : '', itemNaam: it ? it.naam : '', tekst: q.tekst || '', fotos: fotoIds(q), t: q.t, af: q.af && q.af <= eind ? q.af : ''});
+      ps.push({id: q.id, nr: i + 1, deel: q.deel, deelNaam: p ? p.name || '' : '', itemNaam: it ? it.naam : '', tekst: q.tekst || '', fotos: fotosVoorVerslag(q), t: q.t, af: q.af && q.af <= eind ? q.af : ''});
     });
+    if (!tussen) for (const q of ps) q.fotoSom = await Promise.all(q.fotos.map(fotoSom));
     rd.verslag = Object.assign({v: 1, start: rd.start, eind, door: rd.door || '', plan: rd.plan || {}, items: lijst, punten: ps, uitgesloten: uitgesloten(), telling: t}, achteraf ? {achteraf: true} : {});
     rd.controle = await som(rd.verslag);
   }
@@ -301,8 +321,9 @@ const RONDGANG = (() => {
     // eerst de nieuwe foto's in de aparte opslag; lukt dat niet, dan blijft het venster open (er gaat niets stil verloren)
     for (const f of bezig.fotos.filter(x => x.nieuw)){
       try { await Fotos.bewaar(PID(), f.id, f.blob, bezig.id); }
-      catch(e){ zeg((e && e.name === 'QuotaExceededError' ? 'De opslag van deze browser is vol: ' : 'Opslaan lukte niet: ') + 'de foto is niet bewaard. Download een reservekopie en maak ruimte.'); return false; }
-      URLS.set(f.id, f.url); f.nieuw = false;
+      catch(e){ if (e && e.name === 'QuotaExceededError') volTot = Date.now() + 60000;
+        zeg((e && e.name === 'QuotaExceededError' ? 'De opslag van deze browser is vol: ' : 'Opslaan lukte niet: ') + 'de foto is niet bewaard. Download een reservekopie en maak ruimte.'); return false; }
+      volTot = 0; URLS.set(f.id, f.url); f.nieuw = false;
     }
     if (!q){ q = {id: bezig.id, ronde: ronde().id, deel: deelId(), x: bezig.x, y: bezig.y, t: nu()}; if (bezig.item) q.item = bezig.item; r.punten.push(q); }
     const voor = fotoIds(q);
@@ -403,9 +424,13 @@ const RONDGANG = (() => {
   // afgerond: alleen uit de momentopname (met controle); bezig: een tussenstand uit wat er nu is
   async function verslagHTML(id){
     const rd = rondes().find(x => x.id === id); if (!rd) return '';
-    let V = rd.verslag, controle = '';
-    if (rd.eind && V){ const s = await som(V); controle = rd.controle && s === rd.controle ? 'klopt' : 'anders'; }
-    else { const tmp = {id: rd.id, start: rd.start, vinkjes: rd.vinkjes || {}, plan: planNu(), door: rd.door}; await vastleggen(tmp); V = tmp.verslag; }
+    let V = rd.verslag, controle = '', fotoFout = 0;
+    if (rd.eind && V){ const s = await som(V); controle = rd.controle && s === rd.controle ? 'klopt' : 'anders';
+      // de foto's zelf: dezelfde bytes als bij afronden?
+      for (const q of V.punten || []) if (Array.isArray(q.fotoSom)) for (let i = 0; i < (q.fotos || []).length; i++){ if (q.fotoSom[i] && await fotoSom(q.fotos[i]) !== q.fotoSom[i]) fotoFout++; }
+      if (fotoFout && controle === 'klopt') controle = 'fotos'; }
+    else { const tmp = {id: rd.id, start: rd.start, eind: rd.eind, vinkjes: rd.vinkjes || {}, plan: rd.plan || planNu(), door: rd.door}; await vastleggen(tmp, false, true); V = tmp.verslag;
+      if (rd.eind) controle = 'ontbreekt'; }
     const S = DATA.settings || {}, pl = V.plan || {}, t = V.telling;
     const bedrijf = String(S.bedrijf || '').trim() || 'Plattegrond';
     const status = pl.status === 'vastgesteld' ? `Vastgesteld${pl.versie ? ', versie ' + pl.versie : ''}${pl.datum ? ' (' + Revisie.dag(pl.datum) + ')' : ''}` : `Concept${pl.versie ? ', versie ' + pl.versie : ''}`;
@@ -417,14 +442,19 @@ const RONDGANG = (() => {
       table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #dde2e7;padding:4px 6px;text-align:left;vertical-align:top}th{font-size:11.5px;color:#4a545e}
       td.ok{color:#1f8a4c;font-weight:700}td.afw{color:#c62828;font-weight:700}td.open{color:#7b858f}.meta{width:auto}.meta td{border:0;padding:1px 16px 1px 0}.foto{max-width:220px;max-height:165px;margin:4px 6px 0 0;border:1px solid #dde2e7}
       .klein{color:#7b858f;font-size:11.5px}.let{border:2px solid #c62828;color:#c62828;padding:6px 10px;font-weight:700}.tussen{border:2px solid #d97706;color:#8a4b00;padding:6px 10px}
+      .getal{border:1.5px solid #0E5A3C;border-radius:6px;padding:8px 12px;margin:12px 0}.getal code{display:block;font:600 13px/1.5 ui-monospace,Consolas,monospace;word-break:break-all;margin:2px 0 4px}.getal .ok{color:#1f8a4c}.getal p{margin:0}
       @media print{body{margin:12mm}h2{break-after:avoid}tr{break-inside:avoid}}</style></head><body>
       <h1>Rondgang ${esc(bedrijf)}</h1>`;
     if (!rd.eind) h += '<p class="tussen">Tussenstand: deze rondgang is nog niet afgerond. Het definitieve verslag wordt vastgelegd bij afronden.</p>';
     if (controle === 'anders') h += '<p class="let">Let op: de inhoud van dit verslag klopt niet meer met het controlegetal van het afronden. Het is daarna gewijzigd.</p>';
+    if (controle === 'fotos') h += `<p class="let">Let op: ${fotoFout === 1 ? 'een foto ontbreekt of is' : fotoFout + ' foto\'s ontbreken of zijn'} na het afronden veranderd (de inhoud klopt niet meer met wat bij afronden is vastgelegd).</p>`;
+    if (controle === 'ontbreekt') h += '<p class="let">Let op: verslag ontbreekt of is gewijzigd. De momentopname van het afronden is er niet (meer), dus het controlegetal klopt niet meer. Hieronder staat de stand volgens de huidige gegevens; dat is geen verslag van de rondgang.</p>';
     h += `<table class="meta"><tr><td>Begonnen</td><td>${dag(V.start)}, ${tijd(V.start)}</td></tr>
       <tr><td>Afgerond</td><td>${rd.eind ? dag(V.eind) + ', ' + tijd(V.eind) : 'nog niet afgerond'}</td></tr><tr><td>Gelopen door</td><td>${esc(V.door || '—')}</td></tr>
       <tr><td>Plattegrond</td><td>${esc(status)}</td></tr><tr><td>Resultaat</td><td>${t.ok} in orde · ${t.afw} afwijking${t.afw === 1 ? '' : 'en'} · ${t.open} niet gecontroleerd</td></tr>
-      ${rd.eind ? `<tr><td>Controlegetal</td><td class="klein">${esc(rd.controle || '')}${controle === 'klopt' ? ' (klopt)' : ''}${V.achteraf ? ' · vastgelegd bij het overzetten uit de vorige versie van de app' : ''}</td></tr>` : ''}</table>`;
+      </table>`;
+    if (rd.eind && rd.controle) h += `<div class="getal"><div>Controlegetal${controle === 'klopt' ? ' <b class="ok">klopt</b>' : ''}</div><code>${esc(rd.controle)}</code>
+      <p class="klein">Het controlegetal laat zien of dit verslag na het afronden per ongeluk is veranderd. Het is geen bewijs tegen opzettelijk wijzigen: bewaar daarvoor dit verslag als PDF of afdruk, of noteer het getal ergens anders (bijvoorbeeld in het logboek van de BHV).${V.achteraf ? ' Vastgelegd bij het overzetten uit de vorige versie van de app.' : ''}</p></div>`;
     const perDeel = {}; for (const x of V.items) (perDeel[x.deel] = perDeel[x.deel] || {naam: x.deelNaam, l: []}).l.push(x);
     for (const g of Object.values(perDeel)) h += `<h2>${esc(g.naam || 'Gebouwdeel')}</h2><table><tr><th>Onderdeel</th><th>Soort</th><th>Resultaat</th><th>Wanneer</th></tr>`
       + g.l.map(x => `<tr><td>${esc(x.naam)}</td><td>${esc(x.groep)}</td>${st(x.s)}<td class="klein">${x.s && x.t ? tijd(x.t) : ''}</td></tr>`).join('') + '</table>';
@@ -439,6 +469,7 @@ const RONDGANG = (() => {
   }
   async function verslag(id){
     const w = window.open('', '_blank'); if (!w){ melding = 'Het verslag kon niet worden geopend: sta pop-ups toe voor deze pagina.'; paneel(); return; }
+    try { w.document.body.textContent = 'Verslag wordt gemaakt…'; } catch(e){}
     const html = await verslagHTML(id); if (!html){ w.close(); return; }
     w.document.open(); w.document.write(html); w.document.close();
     await vulFotos(w.document);
@@ -506,6 +537,9 @@ const RONDGANG = (() => {
     const open = uit.rondes.filter(x => !x.eind).sort((x, y) => (x.start < y.start ? -1 : 1));
     if (open.length > 1) for (const x of open.slice(1)){ voegVink(open[0].vinkjes, x.vinkjes); for (const q of [...a.punten, ...b.punten]) if (q.ronde === x.id) q.ronde = open[0].id; uit.rondes.splice(uit.rondes.indexOf(x), 1); }
     if (Object.keys(na).length){ let h = open[0]; if (!h){ const t0 = Object.values(na).flatMap(v => Object.values(v).map(x => x.t)).sort()[0] || nu(); h = {id: nid('rg'), start: t0, plan: planNu(), vinkjes: {}}; uit.rondes.push(h); } voegVink(h.vinkjes, na); }
+    // verwijderd in het ene tabblad, bewerkt in het andere: het laatste wint (de tijd van verwijderen staat in het logboek)
+    const wegT = new Map(); for (const e of uit.log) if (e.soort === 'verwijderd' && (e.t || '') > (wegT.get(e.punt) || '')) wegT.set(e.punt, e.t || '');
+    for (const q of [...a.punten, ...b.punten]) if (weg.has(q.id) && wegT.has(q.id) && (q.w || q.t || '') > wegT.get(q.id)){ weg.delete(q.id); uit.weg = uit.weg.filter(x => x !== q.id); }
     const ps = new Map();
     for (const q of [...a.punten, ...b.punten]){ if (weg.has(q.id)) continue; const o = ps.get(q.id); if (!o || (q.w || q.t || '') > (o.w || o.t || '')) ps.set(q.id, q); }
     const volg = [...a.punten, ...b.punten].map(q => q.id).filter((id, i, l) => l.indexOf(id) === i && ps.has(id));
