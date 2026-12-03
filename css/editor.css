@@ -422,6 +422,8 @@ a.btn{text-decoration:none;color:inherit}
 #pcKnop .pc-tel{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:#E8DDCD;color:#1f2328;font-size:12px;font-weight:800}
 #pcKnop .pc-tel.fout{background:#C62828;color:#fff}#pcKnop .pc-tel.goed{background:#E2F0E8;color:#0E5A3C}
 .pc-lijst{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.pc-loop{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}.pc-loop h4{margin:0 0 6px;font-size:13px}.pc-loop ul{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px}.pc-loop li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.pc-loop li>span:first-child{min-width:120px}
+.rv-loop{margin:0 0 6px;font-size:13px}
 .pc-lijst li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 12px;border-radius:12px;background:#F6F2EC}
 .pc-lijst li.fout{background:#FDECEC}
 .pc-lijst b{display:block;font-size:14px;line-height:1.35}.pc-lijst small{display:block;color:#5b6168;font-size:13px;line-height:1.4;margin-top:2px}
@@ -445,3 +447,33 @@ a.btn{text-decoration:none;color:inherit}
 .rv-balk .rv-vm{font-size:13px;color:var(--warn)}
 .rv-balk.rv-smal{position:fixed;transform:none;flex-direction:column;align-items:stretch;max-height:45vh;overflow:auto;z-index:40}
 .rv-balk.rv-smal .rv-kn{justify-content:flex-end}
+/* ---------- tablet en telefoon (js/werkruimte.js): de kaart de hele breedte, gereedschap en eigenschappen schuiven erover ----------
+   tot 900 px altijd; tot 1100 px op een aanraakscherm (tablet liggend). Een laptop van 1024 px met muis houdt de vaste panelen. */
+.wr-knoppen{display:none;gap:6px}
+.wr-knop{position:relative;min-height:36px}
+.wr-knop[aria-expanded=true]{background:var(--green-l);border-color:#bfe2cd;color:var(--green-d);font-weight:600}
+.wr-tel{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--green);color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:700}
+.wr-tel[hidden]{display:none}
+@media (max-width:900px), (max-width:1100px) and (pointer:coarse){
+  .wr-knoppen{display:flex}
+  body.viewmode .wr-knoppen{display:none}
+  .main{grid-template-columns:minmax(0,1fr);position:relative;overflow:hidden}
+  .main > .side{position:absolute;top:0;bottom:0;z-index:40;width:min(320px,88vw);box-shadow:0 10px 30px rgba(0,0,0,.18);visibility:hidden;transition:transform .18s ease,visibility 0s linear .18s;overscroll-behavior:contain}
+  .main > .side.left{left:0;transform:translateX(-105%)}
+  .main > .side.right{right:0;transform:translateX(105%)}
+  body.toon-links .main > .side.left,body.toon-rechts .main > .side.right{transform:none;visibility:visible;transition:transform .18s ease}
+  .top .btn,.top .tab{min-height:40px}
+  .tools .tool,.pal .pi,.qstrip .qi{min-height:44px}
+}
+@media (max-width:900px){ .wr-knop .wr-t{display:none} }
+@media (max-width:600px){
+  .top{padding:6px 8px;gap:6px}
+  #bDownload,#bHelp{display:none}
+  #bSave{font-size:0;gap:0;padding:6px 10px}
+  .aanraak-balk{top:58px;max-width:calc(100% - 24px);flex-wrap:nowrap;overflow-x:auto}
+  .banner:not([hidden]) ~ .aanraak-balk{top:112px}
+  .aanraak-balk button{font-size:0;gap:0;min-width:42px}
+  .main > .side.right{top:auto;left:0;right:0;width:auto;height:min(58%,520px);border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;transform:translateY(105%)}
+}
+@media (prefers-reduced-motion:reduce){ .main > .side{transition:none!important} }
+@media print{.wr-knoppen{display:none!important}}

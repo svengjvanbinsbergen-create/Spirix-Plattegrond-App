@@ -179,7 +179,9 @@ const ROUTEVOORSTEL = (() => {
     const el = $('#props'); if (!el || sel.length !== 1) return;
     const [k, o] = findEl(sel[0]); if (k !== 'locations' || !o) return;
     const sec = el.querySelector('.sec'); if (!sec || sec.querySelector('#rvKnop')) return;
-    sec.insertAdjacentHTML('beforeend', `<div class="field rv-veld"><button class="btn" type="button" id="rvKnop">Vluchtroute voorstellen</button>
+    // hoe ver is het lopen langs de getekende vluchtroutes (plancheck.js), zoals een routebeschrijving
+    let loop = ''; try { const a = PLANCHECK.loopafstand(P(), o); if (a && a.teGroot) loop = `<p class="rv-loop muted" id="rvLoop">${PLANCHECK.TE_GROOT}</p>`; else if (a) loop = `<p class="rv-loop" id="rvLoop">Loopafstand langs de vluchtroute: <b>${PLANCHECK.meterTekst(a.m)} m</b> tot ${esc(a.naar)}${a.geschat ? ' <span class="muted">(geschat: schaal niet ingesteld)</span>' : ''}</p>`; } catch(e){}   // eslint-disable-line no-undef
+    sec.insertAdjacentHTML('beforeend', `<div class="field rv-veld">${loop}<button class="btn" type="button" id="rvKnop">Vluchtroute voorstellen</button>
       <span class="muted">De kortste route van hier naar de dichtstbijzijnde nooduitgang, om de muren heen. Je ziet hem eerst als voorstel.</span></div>`);
     el.querySelector('#rvKnop').onclick = () => toon(o.id);
   }

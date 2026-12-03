@@ -72,7 +72,9 @@ async function ronde2(pg, ctx, W, H, shot, pagefouten){
   const toastTekst = () => pg.evaluate(() => { const t = document.getElementById('navToast'); return t && !t.hidden ? t.textContent : ''; });
   await pg.evaluate(() => { setMode('ontr'); cur = 0; renderTabs(); fit(); sel = []; wallEdit = false; render(); });
   // 2. gereedschap Schuiven (H)
-  await pg.click('#tools .tool[data-t="hand"]');
+  // tablet: het gereedschap staat in het paneel Gereedschap, dat na de keuze dichtgaat (js/werkruimte.js)
+  if (await pg.evaluate(() => typeof WERKRUIMTE !== 'undefined' && WERKRUIMTE.smal())){ await pg.click('#wrLinks'); await pg.waitForTimeout(250); }
+  await pg.click('#tools .tool[data-t="hand"]'); await pg.waitForTimeout(300);
   ok(await pg.evaluate(() => tool === 'hand' && cv.classList.contains('hand') && getComputedStyle(cv).cursor === 'grab'), '2. knop Schuiven: hand-gereedschap met handje');
   ok(/Schuiven \(H\)/.test(await pg.getAttribute('#tools .tool[data-t="hand"]', 'title')) && /Selecteren \(V\)/.test(await pg.getAttribute('#tools .tool[data-t="select"]', 'title')), '2. de knoppen noemen hun sneltoets (V en H)');
   await shot('gereedschap-schuiven');
@@ -375,10 +377,13 @@ async function scenario(br, basis, W, H, shots){
   ok(!(await pg.locator('.navmenu').count()) && (await staat(pg)).sel.length === 1, 'Esc sluit het menu en laat de selectie staan');
   // niet in een tekstveld
   await pg.evaluate(() => fit()); a = await staat(pg);
+  // op een tablet (aanraakscherm tot 1100 px) staat het zoekveld in het paneel Gereedschap (js/werkruimte.js)
+  const smal = await pg.evaluate(() => typeof WERKRUIMTE !== 'undefined' && WERKRUIMTE.smal()); if (smal){ await pg.click('#wrLinks'); await pg.waitForTimeout(250); }
   await pg.focus('#q'); await pg.keyboard.press('Control+Equal'); await pg.keyboard.press('Shift+Digit1');
   b = await staat(pg);
   ok(dicht(a.z, b.z, 1e-9) && (await pg.inputValue('#q')) === '!', 'zoomtoetsen werken niet in een tekstveld (daar typ je gewoon)', [a.z, b.z]);
   await pg.fill('#q', ''); await pg.evaluate(() => document.activeElement.blur());
+  if (smal){ await pg.evaluate(() => WERKRUIMTE.zet('links', false)); await pg.waitForTimeout(300); }
 
   console.log(`== ${W}x${H}: 7. selecteren zoals in elke tekenapp`);
   await pg.evaluate(() => { fit(); sel = []; render(); });
@@ -504,10 +509,12 @@ async function scenario(br, basis, W, H, shots){
   ok(await pg.evaluate(() => P().symbols.length === 4), 'Ctrl+D dupliceert nog steeds');
   await pg.keyboard.press('Control+z');
   await pg.evaluate(() => { sel = ['l1']; render(); });
+  if (smal){ await pg.click('#wrRechts'); await pg.waitForTimeout(250); }   // tablet: de eigenschappen staan in het paneel Eigenschappen
   await pg.waitForSelector('#pText');
   await pg.focus('#pText'); await pg.keyboard.press('Control+a'); await pg.keyboard.press('Control+c'); await pg.keyboard.press('Control+v');
   ok(await pg.evaluate(() => P().labels.length === 1 && P().symbols.length === 3), 'in een tekstveld doen Ctrl+C en Ctrl+V niets met de tekening');
   await pg.evaluate(() => document.activeElement.blur());
+  if (smal){ await pg.evaluate(() => WERKRUIMTE.zet('rechts', false)); await pg.waitForTimeout(300); }
   // brandweerversie: niet tussen de versies plakken
   await pg.evaluate(() => { sel = ['s1']; render(); });
   await pg.keyboard.press('Control+c');
