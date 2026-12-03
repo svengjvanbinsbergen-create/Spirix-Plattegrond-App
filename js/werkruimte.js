@@ -1,0 +1,61 @@
+"use strict";
+/* Spirix Plattegrond · de tekentafel op een tablet en een telefoon
+   Op een breed scherm staan gereedschap (links) en eigenschappen (rechts) vast naast de kaart. Tot 900 px breed, en tot 1100 px
+   op een aanraakscherm (tablet staand en liggend, telefoon), krijgt de kaart de hele breedte en schuiven de panelen erover, zoals in Figma en Excalidraw
+   op een tablet: "Gereedschap" en "Eigenschappen" bovenaan. Kies je een gereedschap of symbool, dan gaat het paneel dicht
+   en tik je op de kaart. Op een telefoon (tot 600 px) komen de eigenschappen als blad van onderen, zodat de kaart erboven
+   zichtbaar blijft. Esc (buiten een tekstveld) of tikken op de kaart sluit het paneel. Draait na js/editor.js. */
+/* global $, sel, renderProps, VIEWMODE */
+const WERKRUIMTE = (() => {
+  const SMAL = '(max-width: 900px), (max-width: 1100px) and (pointer: coarse)', mq = window.matchMedia ? window.matchMedia(SMAL) : {matches: false, addEventListener(){}};
+  const smal = () => mq.matches, body = document.body;
+  const IC = {
+    links: '<rect x="3" y="3" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="14" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/>',
+    rechts: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="18" r="2" fill="none" stroke="currentColor" stroke-width="2"/>'
+  };
+  const groep = document.createElement('div'); groep.className = 'wr-knoppen'; groep.setAttribute('role', 'group'); groep.setAttribute('aria-label', 'Panelen');
+  const knop = (id, tekst, ic) => `<button type="button" class="btn wr-knop" id="${id}" aria-expanded="false" title="${tekst}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg><span class="wr-t">${tekst}</span><b class="wr-tel" hidden></b></button>`;
+  groep.innerHTML = knop('wrLinks', 'Gereedschap', IC.links) + knop('wrRechts', 'Eigenschappen', IC.rechts);
+  const na = document.getElementById('statusKnop') || document.querySelector('.top .brand'); if (na) na.insertAdjacentElement('afterend', groep);
+  const kL = groep.querySelector('#wrLinks'), kR = groep.querySelector('#wrRechts');
+  const links = document.querySelector('.side.left'), rechts = document.querySelector('.side.right');
+
+  function zet(kant, aan){
+    const k = kant === 'links' ? kL : kR, cls = 'toon-' + kant;
+    aan = !!aan && smal() && !VIEWMODE;
+    body.classList.toggle(cls, aan); k.setAttribute('aria-expanded', String(aan));
+    // de andere kant dicht als er geen plaats is voor allebei (telefoon en tablet staand)
+    if (aan && window.innerWidth < 900) zet(kant === 'links' ? 'rechts' : 'links', false);
+  }
+  const open = kant => body.classList.contains('toon-' + kant);
+  kL.onclick = () => zet('links', !open('links'));
+  kR.onclick = () => zet('rechts', !open('rechts'));
+
+  // een gereedschap, onderdeel of symbool gekozen: paneel dicht, dan op de kaart tikken
+  if (links) links.addEventListener('click', ev => {
+    if (!smal() || !open('links')) return;
+    if (ev.target.closest('button.tool[data-t], button.qi[data-q], button.pi')) setTimeout(() => zet('links', false), 0);
+  });
+  // op de kaart tikken sluit het gereedschap (de tik zelf doet wat het gekozen gereedschap doet)
+  const stage = document.getElementById('stage');
+  if (stage) stage.addEventListener('pointerdown', () => { if (smal() && open('links')) zet('links', false); }, true);
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape' || !smal() || !(open('links') || open('rechts'))) return;
+    const t = ev.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (document.querySelector('dialog[open]')) return;
+    zet('links', false); zet('rechts', false);
+  });
+  // breder geworden (tablet gedraaid, venster groter): panelen staan weer vast, dus geen "open" meer
+  mq.addEventListener && mq.addEventListener('change', () => { if (!smal()){ zet('links', false); zet('rechts', false); } tel(); });
+  // hoeveel er geselecteerd is, op de knop Eigenschappen
+  function tel(){
+    const n = Array.isArray(sel) ? sel.length : 0, b = kR.querySelector('.wr-tel');
+    b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n);
+    kR.title = n ? `Eigenschappen (${n} geselecteerd)` : 'Eigenschappen';
+  }
+  try { const rp = renderProps; renderProps = function(){ const r = rp.apply(this, arguments); try { tel(); } catch(e){} return r; }; } catch(e){}   // eslint-disable-line no-global-assign
+  // Bekijken: geen panelen
+  new MutationObserver(() => { if (VIEWMODE){ zet('links', false); zet('rechts', false); } }).observe(body, {attributes: true, attributeFilter: ['class']});
+  tel();
+  return {zet, open, smal};
+})();
