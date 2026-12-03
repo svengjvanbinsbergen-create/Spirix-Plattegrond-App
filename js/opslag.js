@@ -159,6 +159,9 @@ const Revisie = {
     for (const k of Object.keys(v).sort()){ if (k[0] === '_' || weg.includes(k)) continue; const c = Revisie._canon(v[k]); if (c !== undefined) uit[k] = c; }
     return Object.keys(uit).length ? uit : undefined;
   },
+  // alleen in de tekentafel, alleen in het geheugen: vingerafdruk van de bij het openen aangevulde inhoud -> die van de vaststelling
+  // (zie status.js meet; bewaard wordt de inhoud zoals hij was, zodat de vingerafdruk van de vaststelling blijft kloppen)
+  _aangevuld: new Map(),
   hash(data){
     const d = data || {};
     return Revisie._cyrb(JSON.stringify({s: Revisie._canon(d.settings || {}, 'settings') || null, p: (d.parts || []).map(p => Revisie._canon(p, 'part') || null)}));
@@ -173,7 +176,8 @@ const Revisie = {
     const s = data && data.settings; if (!s || !s.revisie || s.revisie.status !== 'vastgesteld') return false;
     if (!s.revisie.hash){ if (s.revisie.oud){ s.revisie.hash = Revisie.hash(data); return false; } s.revisie = Revisie.naWijziging(s); return true; }
     const druk = Revisie.drukNaam(data, naam);
-    if (Revisie.hash(data) === s.revisie.hash && !(typeof s.revisie.bedrijf === 'string' && druk && druk !== s.revisie.bedrijf)) return false;
+    const h = Revisie.hash(data);
+    if ((h === s.revisie.hash || Revisie._aangevuld.get(h) === s.revisie.hash) && !(typeof s.revisie.bedrijf === 'string' && druk && druk !== s.revisie.bedrijf)) return false;
     s.revisie = Revisie.naWijziging(s); return true;
   },
   // de bedrijfsnaam zoals die op de plattegronden komt: de ingevulde bedrijfsnaam, anders de projectnaam ('' als onbekend)

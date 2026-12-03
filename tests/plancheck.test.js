@@ -46,7 +46,7 @@ async function zaai(ctx, basis){
     d4.locations = [{ id: 'o4', name: 'Gang', x: 400, y: 500, rot: 0, lab: 'onder' }]; d4.symbols = [{ id: 'w1', t: 'nooduitgang', x: 1500, y: 500 }]; d4.routes = [{ id: 'rw', pts: [[420, 500], [1480, 500]] }];
     const c3 = leegProjectData('Veel BV', 'Weg 3'); c3.parts = [d3, d4]; c3.settings.engels = true;
     await Opslag.bewaar({ id: 'veel', schema: 2, naam: 'Veel BV', adres: '', gemaakt: new Date().toISOString(), data: c3 });
-    // vastgesteld op het startscherm (daar wordt de legenda niet gemeten): vastleggen bij het eerste openen
+    // vastgesteld op het startscherm (daar wordt de legenda niet gemeten): de legenda blijft passend, de vingerafdruk van de vaststelling blijft
     const c4 = JSON.parse(JSON.stringify(c3)); Revisie.kies(c4, { vast: true, datum: '2026-12-01', versie: 1, door: 'QHSE' });
     await Opslag.bewaar({ id: 'veelstart', schema: 2, naam: 'Veel BV', adres: '', gemaakt: new Date().toISOString(), data: c4 });
     await Opslag.bewaar({ id: 'compleet', schema: 2, naam: 'Compleet BV', adres: '', gemaakt: new Date().toISOString(), data: b });
@@ -245,8 +245,20 @@ async function open(ctx, basis, id, fouten){
     ok(await e.evaluate(() => { const b = DATA.settings.blad.ontr.blokken.find(b => b.type === 'legenda'); return !b.vast && Revisie.van(DATA.settings).status === 'concept'; }), 'Ctrl+Z: vastlegging en status samen terug');
     await e.close();
     e = await open(ctx, srv.basis, 'veelstart', pfout);
-    const vs = await e.evaluate(() => { const b = DATA.settings.blad.ontr.blokken.find(b => b.type === 'legenda'); return { vast: b.vast, status: Revisie.van(DATA.settings).status, hash: DATA.settings.revisie.hash === Revisie.hash(DATA) }; });
-    ok(vs.status === 'vastgesteld' && vs.hash && vs.vast && vs.vast.dv && !vs.vast.dw, 'vastgesteld op het startscherm: legenda bij het openen vastgelegd, blijft vastgesteld', vs);
+    const hVeel = await e.evaluate(async () => (await Opslag.lees('veelstart')).data.settings.revisie.hash);
+    const vs = await e.evaluate(h0 => { const b = DATA.settings.blad.ontr.blokken.find(b => b.type === 'legenda'), r = DATA.settings.revisie; return { vast: b.vast, status: Revisie.van(DATA.settings).status, zelfde: r.hash === h0, aangevuld: Revisie.hash(DATA) !== h0 && Revisie._aangevuld.get(Revisie.hash(DATA)) === h0 }; }, hVeel);
+    ok(vs.status === 'vastgesteld' && vs.zelfde && vs.aangevuld && !vs.vast, 'vastgesteld op het startscherm: legenda niet alsnog vastgelegd, vingerafdruk van de vaststelling ongewijzigd, blijft vastgesteld', vs);
+    // schuiven, Ctrl+Z, bewaren: in de opslag nog steeds dezelfde vingerafdruk van de vaststelling, nog steeds vastgesteld
+    await e.evaluate(() => { document.activeElement.blur(); closePrint(); pushUndo(); P().symbols[0].x += 30; markDirty(); render(); }); await e.waitForTimeout(150);
+    await e.keyboard.press('Control+z'); await e.waitForTimeout(150); await e.evaluate(() => Bewaren.nu());
+    const opg = await e.evaluate(async () => { const d = (await Opslag.lees('veelstart')).data; return Object.assign({}, d.settings.revisie, { klopt: Revisie.hash(d) === d.settings.revisie.hash }); });
+    ok(opg.status === 'vastgesteld' && opg.hash === hVeel && opg.klopt, 'na schuiven, Ctrl+Z en bewaren: vingerafdruk van de vaststelling in de opslag ongewijzigd', opg);
+    await e.close();
+    e = await open(ctx, srv.basis, 'veelstart', pfout);
+    ok(await e.evaluate(() => Revisie.van(DATA.settings).status === 'vastgesteld'), 'opnieuw geopend: nog steeds vastgesteld');
+    await e.evaluate(() => { document.activeElement.blur(); closePrint(); pushUndo(); P().symbols[0].x += 30; markDirty(); render(); return Bewaren.nu(); });
+    const opg2 = await e.evaluate(async () => (await Opslag.lees('veelstart')).data.settings.revisie);
+    ok(opg2.status === 'concept' && opg2.versie === 2, 'een echte wijziging bewaard: concept, versie 2', opg2);
     await e.close();
     ok(pfout.length === 0, 'geen fouten in de pagina', pfout);
   } finally { await br.close(); srv.stop(); }

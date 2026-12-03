@@ -17,19 +17,42 @@ const STATUS = (() => {
   // bij het openen: wat de tekentafel en het blad zelf aanvullen (standaardteksten, standaardindeling) eerst aanmaken, en dan
   // de vingerafdruk van wat er nu staat als uitgangspunt nemen (alleen in het geheugen; bewaard wordt pas bij een wijziging).
   // Elke schrijfactie (startscherm, ander tabblad, bestand) controleert de vingerafdruk al bij het bewaren.
+  let rauw = null, rauw0 = null;
+  // wat er wordt bewaard (laden.js): is het plan nog vastgesteld met dezelfde vaststelling en is er sinds het openen niets aan de
+  // inhoud veranderd, dan de inhoud zoals hij in de opslag stond (zonder wat het openen aanvulde; dat vult het openen weer aan).
+  // Alleen wat buiten de vingerafdruk valt (status, onderlegger, interne velden) komt uit de tekentafel. Zo blijft de vingerafdruk
+  // van de vaststelling kloppen, ook voor een ander tabblad en een oudere versie van de app.
+  function opslagVorm(d){
+    const r = d && d.settings && d.settings.revisie;
+    if (!rauw || !r || r.status !== 'vastgesteld' || r.hash !== rauw.h0 || Revisie.hash(d) !== rauw.h1) return d;
+    const uit = JSON.parse(rauw.json), los = k => k[0] === '_' || ['ref', 'underlayUrl', 'refUrl'].includes(k);
+    for (const k of Object.keys(d)) if (k !== 'settings' && k !== 'parts') uit[k] = d[k];
+    uit.settings = uit.settings || {}; for (const k of Object.keys(uit.settings)) if (k[0] === '_') delete uit.settings[k];
+    for (const k of Object.keys(d.settings)) if (k === 'revisie' || k[0] === '_') uit.settings[k] = d.settings[k];
+    (uit.parts || []).forEach((p, i) => { const q = d.parts[i] || {}; for (const k of Object.keys(p)) if (los(k)) delete p[k]; for (const k of Object.keys(q)) if (los(k)) p[k] = q[k]; });
+    return Revisie.hash(uit) === r.hash ? uit : d;
+  }
   function meet(){
+    rauw = null; rauw0 = null;
     // eerst: klopt wat er is geladen (zoals het in de opslag staat, vóór wat laden.js en de tekentafel zelf aanvullen) met de opgeslagen
     // vingerafdruk? Zo niet: concept. Pas daarna aanvullen en de vingerafdruk opnieuw berekenen.
     const r0 = S().revisie;
     if (r0 && typeof r0 === 'object' && r0.status === 'vastgesteld'){
       let geladen = null; try { geladen = JSON.parse(window.PLAN_OPSLAG || document.getElementById('plan-data').textContent); } catch(e){}
-      if (geladen && geladen.settings){ geladen.settings.revisie = JSON.parse(JSON.stringify(r0)); if (Revisie.controleer(geladen, window.PLAN_NAAM)){ S().revisie = geladen.settings.revisie; bijPiek(); return; } }
+      if (geladen && geladen.settings){ geladen.settings.revisie = JSON.parse(JSON.stringify(r0)); if (Revisie.controleer(geladen, window.PLAN_NAAM)){ S().revisie = geladen.settings.revisie; bijPiek(); return; }
+        if (r0.hash && Revisie.hash(geladen) === r0.hash) rauw0 = JSON.stringify(geladen); }
     }
-    try { const T = S(); if (!T.texts && typeof DEFAULT_TEXTS !== 'undefined') T.texts = JSON.parse(JSON.stringify(DEFAULT_TEXTS)); if (typeof BLAD !== 'undefined'){ BLAD.sjabloon(false); BLAD.sjabloon(true);
-      // vastgesteld op het startscherm (daar kan de legenda niet worden gemeten): hier, bij het openen, vastleggen wat al zo werd afgedrukt
-      const r1 = T.revisie; if (r1 && r1.status === 'vastgesteld' && r1.pas >= 1 && BLAD.legendaVastleggen && !BLAD.legendaVastgelegd()) BLAD.legendaVastleggen(); } } catch(e){}   // eslint-disable-line no-undef
+    try { const T = S(); if (!T.texts && typeof DEFAULT_TEXTS !== 'undefined') T.texts = JSON.parse(JSON.stringify(DEFAULT_TEXTS)); if (typeof BLAD !== 'undefined'){ BLAD.sjabloon(false); BLAD.sjabloon(true); } } catch(e){}   // eslint-disable-line no-undef
+    // De vingerafdruk van een vaststelling (r.hash) verandert nooit. Verandert het aanvullen bij het openen iets (een plan dat op
+    // het startscherm is vastgesteld en nog nooit in de tekentafel open was), dan geldt de aangevulde inhoud in dit tabblad als
+    // dezelfde (Revisie._aangevuld, alleen in het geheugen), en bewaart opslagVorm de inhoud zoals hij in de opslag stond zolang
+    // er niets aan veranderde. De legenda wordt bij het openen niet vastgelegd: een op het startscherm vastgesteld plan houdt
+    // een passende legenda (pas:1); alleen vaststellen in de tekentafel legt hem vast zoals hij dan op het blad staat.
     // (en de afgedrukte bedrijfsnaam vastleggen als die nog niet bij de vaststelling stond; bewaard bij de volgende keer bewaren)
-    const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld'){ r.hash = Revisie.hash(DATA); if (r.inhoud) r.inhoud = Revisie.inhoud(DATA); if (typeof r.bedrijf !== 'string' && Revisie.drukNaam(DATA)) r.bedrijf = Revisie.drukNaam(DATA); }
+    const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld'){ const h = Revisie.hash(DATA);
+      if (!r.hash) r.hash = h;   // vastgesteld in de vorige versie van de app (zonder vingerafdruk): de inhoud van nu
+      else if (h !== r.hash && rauw0 !== null){ Revisie._aangevuld.set(h, r.hash); rauw = {json: rauw0, h0: r.hash, h1: h}; }
+      if (r.inhoud) r.inhoud = Revisie.inhoud(DATA); if (typeof r.bedrijf !== 'string' && Revisie.drukNaam(DATA)) r.bedrijf = Revisie.drukNaam(DATA); }
     bijPiek();
   }
 
@@ -121,7 +144,7 @@ const STATUS = (() => {
   undo = om(undo); redo = om(redo);
 
   meet(); toon();
-  return {toon, venster, meet, controleer, get piek(){ return piek; },
+  return {toon, venster, meet, controleer, opslagVorm, get piek(){ return piek; },
     // status uit een ander tabblad overgenomen ("Mijn versie bewaren"): die geldt alleen voor de inhoud die daar is vastgesteld
     overgenomen(){ Revisie.hoogste(S(), {laatste: piek}); controleer(); bijPiek(); toon(); herteken(); }};
 })();
