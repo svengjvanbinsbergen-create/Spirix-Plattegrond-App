@@ -232,6 +232,10 @@ const OPTIONAL = ['walls','openings','objects','scale','routeWidth','ulAlpha','c
      """  const en = t => typeof legEn === 'function' ? legEn(t) : '';
   let h = types.map(t=>`<div>${iconSVG(t)}<span>${esc(ICONS[t].n)}${en(t)}</span></div>`).join('');
   h += `<div>${routeLegendSVG()}<span>Vluchtrichting${en('route')}</span></div>`;"""),
+    # 14. Ronde 12: is er een rondgang afgerond, dan staat bij het gebouwdeel die uitkomst (js/rondgang.js deelStatus) in plaats
+    #     van "Nog niet gecontroleerd tijdens een rondgang". p.checked (in de vingerafdruk) blijft zoals het is.
+    ('  ${p.checked?\'\':`<div class="sec" style="padding:8px 14px"><p class="note warn" style="margin:0;padding:5px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="De symbolen zijn automatisch overgenomen uit de oude plattegrond. Zet Toon oude plattegrond aan om te vergelijken, en loop daarna een rondgang om te controleren of alles nog klopt."><b>Nog niet gecontroleerd</b> tijdens een rondgang</p></div>`}',
+     '  ${(typeof RONDGANG!==\'undefined\' && RONDGANG.deelStatus(p)) || (p.checked?\'\':`<div class="sec" style="padding:8px 14px"><p class="note warn" style="margin:0;padding:5px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="De symbolen zijn automatisch overgenomen uit de oude plattegrond. Zet Toon oude plattegrond aan om te vergelijken, en loop daarna een rondgang om te controleren of alles nog klopt."><b>Nog niet gecontroleerd</b> tijdens een rondgang</p></div>`)}'),
 ]
 
 

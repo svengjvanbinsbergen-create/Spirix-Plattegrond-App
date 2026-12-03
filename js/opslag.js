@@ -73,9 +73,74 @@ const Opslag = (() => {
     stempel,
     // precies zo terugzetten als het was (ongedaan maken op het startscherm): gewijzigd en stempel blijven gelijk
     terugzetten: rec => tx('readwrite', s => s.put(rec)).then(() => rec),
-    verwijder: id => tx('readwrite', s => s.delete(id)),
+    // het project weg: ook de foto's van zijn rondgangen (aparte opslag, zie Fotos)
+    verwijder: id => tx('readwrite', s => s.delete(id)).then(r => { try { Fotos.verwijderProject(id).catch(() => {}); } catch(e){} return r; }),
     // vraag de browser om de opslag niet zomaar op te ruimen
     vastzetten: () => { try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch(e){} }
+  };
+})();
+
+/* Foto's van de rondgang (js/rondgang.js): een aparte database, zodat het project zelf klein blijft (alleen verwijzingen) en
+   een oudere versie van de app, die de projectdatabase met versie 1 opent, gewoon blijft werken.
+   Eén record per foto: {sleutel: project + '/' + id, project, id, punt, blob (JPEG), t}. Alleen in deze browser; een reservekopie
+   neemt ze mee als {id: data-URL} (alsData / uitData), dupliceren niet. */
+const Fotos = (() => {
+  const DB = 'spirix-plattegrond-fotos', ST = 'fotos';
+  const ID = /^f[a-z0-9]{4,40}$/, DATAURL = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
+  let dbP = null;
+  // openen; bestaat de database wel maar mist de store (half aangemaakt, of door iets anders aangemaakt), dan een versie hoger
+  // openen en de store alsnog maken
+  function openMet(versie){
+    return new Promise((res, rej) => {
+      const r = versie ? indexedDB.open(DB, versie) : indexedDB.open(DB);
+      r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains(ST)){ const s = db.createObjectStore(ST, {keyPath: 'sleutel'}); s.createIndex('project', 'project'); } };
+      r.onsuccess = () => { const db = r.result; db.onversionchange = () => { db.close(); dbP = null; }; res(db); };
+      r.onerror = () => rej(r.error);
+      r.onblocked = () => rej(new Error('foto-opslag geblokkeerd door een ander tabblad'));
+    });
+  }
+  function open(){
+    if (dbP) return dbP;
+    dbP = (async () => {
+      let db = await openMet(0);
+      if (!db.objectStoreNames.contains(ST)){ const v = db.version + 1; db.close(); db = await openMet(v); }
+      return db;
+    })().catch(e => { dbP = null; throw e; });
+    return dbP;
+  }
+  async function tx(mode, fn){
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction(ST, mode), s = t.objectStore(ST); let out;
+      const r = fn(s); if (r) r.onsuccess = () => { out = r.result; };
+      t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('afgebroken'));
+    });
+  }
+  const sleutel = (project, id) => project + '/' + id;
+  const geldig = id => typeof id === 'string' && ID.test(id);
+  const isData = v => typeof v === 'string' && v.length < 12e6 && DATAURL.test(v);
+  function naarBlob(d){ const b = atob(d.slice(d.indexOf(',') + 1)), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Blob([u], {type: 'image/jpeg'}); }
+  const naarData = blob => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = () => rej(f.error); f.readAsDataURL(blob); });
+  const vanProject = project => tx('readonly', s => s.index('project').getAll(project));
+  return {
+    geldig, isData, naarBlob, naarData,
+    nieuwId: () => 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    bewaar: (project, id, blob, punt) => { if (!geldig(id)) return Promise.reject(new Error('ongeldige foto')); return tx('readwrite', s => s.put({sleutel: sleutel(project, id), project, id, punt: punt || '', blob, t: new Date().toISOString()})); },
+    lees: (project, id) => geldig(id) ? tx('readonly', s => s.get(sleutel(project, id))).then(r => r ? r.blob : null) : Promise.resolve(null),
+    verwijder: (project, id) => tx('readwrite', s => s.delete(sleutel(project, id))),
+    vanProject,
+    // foto's van een project dat niet (meer) bestaat (bijv. een terugzetten dat halverwege werd afgebroken): weg, als ze ouder
+    // zijn dan een uur (een terugzetten dat nu in een ander tabblad bezig is, blijft ongemoeid)
+    wezen: (bestaand, ouderDan = 3600e3) => { const grens = new Date(Date.now() - ouderDan).toISOString(); let n = 0;
+      return tx('readwrite', s => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return; const v = c.value;
+        if (!bestaand.has(v.project) && (v.t || '') < grens){ c.delete(); n++; } c.continue(); }; }).then(() => n); },
+    verwijderProject: project => tx('readwrite', s => { const r = s.index('project').openKeyCursor(IDBKeyRange.only(project)); r.onsuccess = () => { const c = r.result; if (c){ s.delete(c.primaryKey); c.continue(); } }; }),
+    // voor een reservekopie: {id: data-URL}
+    async alsData(project){ const uit = {}; let l = []; try { l = await vanProject(project); } catch(e){ return uit; } for (const r of l) if (geldig(r.id) && r.blob) uit[r.id] = await naarData(r.blob); return uit; },
+    // uit een reservekopie terugzetten (alleen geldige ids en JPEG-data); geeft het aantal
+    async uitData(project, map){ let n = 0; if (!map || typeof map !== 'object') return 0;
+      for (const [id, d] of Object.entries(map)){ if (!geldig(id) || !isData(d)) continue; await tx('readwrite', s => s.put({sleutel: sleutel(project, id), project, id, punt: '', blob: naarBlob(d), t: new Date().toISOString()})); n++; }
+      return n; }
   };
 })();
 
@@ -106,7 +171,7 @@ function leesPlattegrondBestand(txt){
   let o;
   if (i >= 0){ const j = txt.indexOf('</' + 'script>', i); o = JSON.parse(txt.slice(i + tag.length, j)); }
   else o = JSON.parse(txt);
-  if (o && o.app === 'spirix-plattegrond-project' && o.project && o.project.data) return o.project;   // reservekopie van deze app
+  if (o && o.app === 'spirix-plattegrond-project' && o.project && o.project.data) return o.fotos && typeof o.fotos === 'object' ? Object.assign({}, o.project, {fotos: o.fotos}) : o.project;   // reservekopie van deze app (met de foto's van de rondgang)
   if (o && Array.isArray(o.parts)) return {naam: '', data: o};
   throw new Error('Geen plattegronden in dit bestand');
 }

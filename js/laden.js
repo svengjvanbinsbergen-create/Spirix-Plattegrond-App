@@ -6,12 +6,19 @@
      de andere versie laden of de eigen versie bewaren.
    - Project in een ander tabblad verwijderd: niet stilletjes opnieuw aanmaken, maar melden (met reservekopie).
    Een BroadcastChannel meldt de andere tabbladen meteen dat er bewaard of verwijderd is. */
+// de versie van de app waaruit deze pagina komt ("?v=..." achter laden.js, gezet door tools/sw_versie.py): de scripts van de
+// tekentafel komen uit dezelfde versie (zie sw.js), nooit een mengsel van een oude pagina en nieuwe scripts
+const APP_VERSIE = (() => { try { const v = new URL(document.currentScript.src).searchParams.get('v'); return /^[0-9a-f]{16}$/.test(v || '') ? v : ''; } catch(e){ return ''; } })();
 const Bewaren = (() => {
   const q = new URLSearchParams(location.search), id = q.get('p');
   // de status van het plan zoals die in de opslag stond toen dit tabblad laadde of bewaarde: zo zie je bij een conflict of een
   // ander tabblad (het startscherm) de status veranderde
   const statusVan = s => JSON.stringify({r: (s && s.revisie) || null, v: (s && s.vastgesteld) || ''});
   let basisStatus = '';
+  // de tekening (alles in de vingerafdruk) en de status zoals bij het laden of het laatste bewaren: is er sindsdien alleen aan de
+  // rondgang gewerkt, dan kan een conflict met een ander tabblad zonder vragen worden opgelost (rondgangen samenvoegen). Alles behalve de rondgang telt mee.
+  let basisTekening = '';
+  const tekeningVan = d => { try { const c = Object.assign({}, d); delete c.rondgang; delete c.savedAt; return Revisie._cyrb(JSON.stringify(c)); } catch(e){ return ''; } };
   // zonder wat het openen aanvulde, zolang een vastgesteld plan niet veranderde (status.js)
   const opslagVorm = d => { try { return typeof STATUS !== 'undefined' && STATUS.opslagVorm ? STATUS.opslagVorm(d) : d; } catch(e){ return d; } };   // eslint-disable-line no-undef
   let rec = null, timer = null, bezig = false, nogEens = false, basis = '', herladen = false, kanaal = null, weg = false, wijzigingen = 0;
@@ -20,7 +27,7 @@ const Bewaren = (() => {
     rec.data = opslagVorm(JSON.parse(JSON.stringify(DATA)));   // eslint-disable-line no-undef
     // de projectnaam is van het startscherm (los van de bedrijfsnaam op de plattegronden); bewaarAls neemt hem over uit de opslag
     return Opslag.bewaarAls(rec, basis).then(r => {
-      if (r.ok){ basis = Opslag.stempel(rec); try { if (kanaal) kanaal.postMessage({id, stempel: basis}); } catch(e){}
+      if (r.ok){ basis = Opslag.stempel(rec); basisTekening = tekeningVan(DATA); try { if (kanaal) kanaal.postMessage({id, stempel: basis}); } catch(e){}   // eslint-disable-line no-undef
         basisStatus = statusVan(rec.data.settings);
         // de opslag bewaakt de status ook (vingerafdruk, laatste versie): wat daar is bewaard, geldt hier ook
         const S = DATA.settings;   // eslint-disable-line no-undef
@@ -52,7 +59,27 @@ const Bewaren = (() => {
       try { if (typeof STATUS !== 'undefined') STATUS.overgenomen(); } catch(e){}   // eslint-disable-line no-undef
     }
   }
-  function herlaad(){ herladen = true; onthoudStand(); location.reload(); }
+  // bewust herladen (wat hier nog niet bewaard was, is samengevoegd of de gebruiker koos de andere versie): geen "Pagina verlaten?"
+  function herlaad(){ herladen = true; onthoudStand(); try { dirty = false; } catch(e){} location.reload(); }   // eslint-disable-line no-undef
+  // de versie uit het andere tabblad bewaren met de rondgangen van hier erbij (zie RONDGANG.samengevoegd)
+  async function rondgangOp(ander, RG){
+    try {
+      const mijn = DATA.rondgang; if (!mijn) return;   // eslint-disable-line no-undef
+      const r2 = JSON.parse(JSON.stringify(ander)); r2.data.rondgang = RG.samengevoegd(ander.data && ander.data.rondgang, mijn);
+      delete r2.stempel; const r = await Opslag.bewaarAls(r2, Opslag.stempel(ander));
+      if (r.ok) try { if (kanaal) kanaal.postMessage({id, stempel: Opslag.stempel(r2)}); } catch(e){}   // de andere tabbladen laden dit ook
+    } catch(e){ console.warn('rondgang samenvoegen mislukt', e); }
+  }
+  // bewaren lukt niet (opslag vol, geen toegang): duidelijk zeggen, niet alleen het labeltje bovenaan; één keer tot het weer lukt
+  let gemeld = false;
+  async function meldFout(e){
+    if (gemeld) return; gemeld = true;
+    const vol = e && (e.name === 'QuotaExceededError' || /quota/i.test(String(e.message || e)));
+    const k = await vraag(`Bewaren lukt niet${vol ? ': de opslag van deze browser is vol' : ''}. Wat je hier sinds het laatste bewaren hebt gedaan, staat nog NIET veilig. `
+      + 'Download nu een reservekopie (met de foto\'s van de rondgang). ' + (vol ? 'Maak daarna ruimte: verwijder oude projecten uit de prullenbak of foto\'s die je niet meer nodig hebt.' : 'Probeer het daarna opnieuw.'),
+      [['sluiten', 'Sluiten'], ['kopie', 'Reservekopie downloaden', true]]);
+    if (k === 'kopie') download(metHuidigeData());
+  }
   // eigen dialoog (de tekentafel gebruikt #dlgAsk voor haar eigen vragen); antwoord = sleutel van de knop, of null bij Esc
   function vraag(tekst, knoppen){
     let d = document.getElementById('dlgBewaren');
@@ -76,8 +103,10 @@ const Bewaren = (() => {
       + 'Met "Mijn versie bewaren" overschrijft wat je hier ziet de versie uit het andere tabblad.',
       [['mijn', 'Mijn versie bewaren'], ['laden', 'Andere versie laden', true]]);
   }
-  function download(r){
-    const blob = new Blob([JSON.stringify({app: 'spirix-plattegrond-project', versie: 1, gemaakt: new Date().toISOString(), project: r})], {type: 'application/json'});
+  // met de foto's van de rondgangen (aparte opslag, zie Fotos in opslag.js)
+  async function download(r){
+    let fotos = {}; try { fotos = await Fotos.alsData(id); } catch(e){}
+    const blob = new Blob([JSON.stringify(Object.assign({app: 'spirix-plattegrond-project', versie: 1, gemaakt: new Date().toISOString(), project: r}, Object.keys(fotos).length ? {fotos} : {}))], {type: 'application/json'});
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     a.download = `plattegrond-${(r.naam || 'project').replace(/[^\w-]+/g, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -99,7 +128,7 @@ const Bewaren = (() => {
     get verwijderd(){ return weg; },
     // eenmalig: de plek van vóór het herladen (hooguit een minuut oud), of null
     stand(){ try { const s = JSON.parse(sessionStorage.getItem(STAND) || 'null'); sessionStorage.removeItem(STAND); return s && Date.now() - s.t < 60000 ? s : null; } catch(e){ return null; } },
-    _koppel(r){ rec = r; basis = Opslag.stempel(r); basisStatus = statusVan(r.data && r.data.settings);
+    _koppel(r){ rec = r; basis = Opslag.stempel(r); basisStatus = statusVan(r.data && r.data.settings); basisTekening = tekeningVan(DATA);   // eslint-disable-line no-undef
       try { kanaal = new BroadcastChannel('spirix-plattegrond');
         kanaal.onmessage = ev => { const m = ev.data || {}; if (m.id !== id || herladen) return;
           if (m.weg) return verwijderd();
@@ -126,14 +155,20 @@ const Bewaren = (() => {
           let r = await schrijf();
           if (r.weg){ bezig = false; verwijderd(); return false; }
           if (r.conflict){
+            const RG = typeof RONDGANG !== 'undefined' ? RONDGANG : null;   // eslint-disable-line no-undef
+            // hier alleen afgevinkt (de tekening en de status zijn niet veranderd): de andere versie nemen met de rondgangen van
+            // allebei, en verder in de rondgang (na het herladen gaat de rondgang weer aan). Niets te vragen.
+            if (RG && tekeningVan(DATA) === basisTekening){ await rondgangOp(r.ander, RG); herlaad(); bezig = false; return false; }   // eslint-disable-line no-undef
             const keus = await vraagConflict(r.ander);
-            if (keus === 'laden'){ herlaad(); bezig = false; return false; }
-            if (keus === 'mijn'){ basis = Opslag.stempel(r.ander); neemStatusOver(r.ander); r = await schrijf(); if (r.weg){ bezig = false; verwijderd(); return false; } }
+            // de andere versie laden: de rondgang van dit tabblad gaat mee (samengevoegd), alleen de tekening van hier vervalt
+            if (keus === 'laden'){ if (RG) await rondgangOp(r.ander, RG); herlaad(); bezig = false; return false; }
+            if (keus === 'mijn'){ basis = Opslag.stempel(r.ander); neemStatusOver(r.ander); try { if (typeof RONDGANG !== 'undefined') RONDGANG.samenvoegen(r.ander); } catch(e){}   // eslint-disable-line no-undef
+              r = await schrijf(); if (r.weg){ bezig = false; verwijderd(); return false; } }
           }
-          if (r.ok){ B.fout = null; if (wijzigingen === n0) dirty = false; }   // eslint-disable-line no-undef
+          if (r.ok){ B.fout = null; gemeld = false; if (wijzigingen === n0) dirty = false; }   // eslint-disable-line no-undef
           else { ok = false; B.fout = new Error('Dit project is in een ander tabblad gewijzigd'); B.fout.conflict = true; }
         }
-      } catch(e){ console.warn('bewaren mislukt', e); ok = false; B.fout = e; }
+      } catch(e){ console.warn('bewaren mislukt', e); ok = false; B.fout = e; meldFout(e); }
       bezig = false;
       try { updateSaveState(); } catch(e){}   // eslint-disable-line no-undef
       if (nogEens){ nogEens = false; B.straks(); }
@@ -141,7 +176,7 @@ const Bewaren = (() => {
     },
     async reservekopie(){
       await B.nu(); if (herladen) return;
-      download(weg ? metHuidigeData() : rec);
+      await download(weg ? metHuidigeData() : rec);
     },
     async gebouwdeelToevoegen(){ await B.nu(); if (herladen || weg) return; location.href = './?p=' + encodeURIComponent(id) + '&toevoegen=1'; }
   };
@@ -163,7 +198,7 @@ const Bewaren = (() => {
   if (!String(d.settings.bedrijf || '').trim()) d.settings.bedrijf = Revisie.drukNaam(d, rec.naam);   // dezelfde schrijfwijze als bij vaststellen
   if (!d.parts.some(p => !p.calOnly)){ location.replace('./?p=' + encodeURIComponent(rec.id) + '&toevoegen=1'); return; }
   document.getElementById('plan-data').textContent = JSON.stringify(d);
-  const laad = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.body.appendChild(s); });
+  const laad = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src + (APP_VERSIE ? '?v=' + APP_VERSIE : ''); s.onload = res; s.onerror = rej; document.body.appendChild(s); });
   try {
     await laad('js/editor.js');
     await laad('js/blad.js');
@@ -173,6 +208,7 @@ const Bewaren = (() => {
     await laad('js/routevoorstel.js');
     await laad('js/wijzigingen.js');
     await laad('js/werkruimte.js');
+    await laad('js/rondgang.js');
   } catch(e){ document.getElementById('laden').textContent = 'De tekentafel kon niet worden geladen. Herlaad de pagina.'; console.error(e); return; }
   Bewaren._koppel(rec);
   document.getElementById('laden').remove();

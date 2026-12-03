@@ -69,12 +69,13 @@
   const kijker = 'IntersectionObserver' in window ? new IntersectionObserver(l => l.forEach(e => { if (e.isIntersecting) laadBeeld(e.target); }), {rootMargin: '600px 0px'}) : null;
   function laadBeeld(img){ if (kijker) kijker.unobserve(img); const u = beelden.get(img.dataset.beeld); if (u && !img.src) img.src = u; }
 
-  let bezigNaam = false, nogVerversen = false;
+  let bezigNaam = false, nogVerversen = false, wezenGedaan = false;
   async function lijst(focusId){
     if (bezigNaam){ nogVerversen = true; return; }   // niet midden in het wijzigen van een naam de kaarten vervangen
     const nu = await Opslag.alle();
     // na 30 dagen in de prullenbak: definitief weg
     for (const r of nu.filter(r => r.prullenbak && dagenOver(r) <= 0)){ await Opslag.verwijder(r.id); meld({id: r.id, weg: true, definitief: true}); }
+    if (!wezenGedaan){ wezenGedaan = true; try { Fotos.wezen(new Set(nu.map(r => r.id))).catch(() => {}); } catch(e){} }
     alle = nu.filter(r => !r.prullenbak); bak = nu.filter(r => r.prullenbak && dagenOver(r) > 0).sort((a, b) => b.prullenbak.localeCompare(a.prullenbak));
     if (inBak && !bak.length) inBak = false;
     const actief = document.activeElement, terugFocus = !focusId && actief && actief.closest && actief.closest('.proj') ? [actief.closest('.proj').dataset.id, actief.classList.contains('proj') ? null : actief.dataset.a || (actief.classList.contains('meer') ? 'meer' : null)] : null;
@@ -232,6 +233,7 @@
     // een kopie is een nieuw plan: concept, zonder "vastgesteld door" en zonder revisiedata en controles van het origineel
     const st = n.data.settings = n.data.settings || {}; st.revisie = {status: 'concept', t: new Date().toISOString()}; st.vastgesteld = '';
     for (const p of n.data.parts || []){ p.rev = ''; p.checked = null; }
+    delete n.data.rondgang;   // rondgangen, bevindingen en foto's horen bij het origineel
     await Opslag.bewaar(n); meld({id: n.id, stempel: Opslag.stempel(n)});
     stap(`"${naamVan(r)}" gedupliceerd`, [[null, kopie(n)]]);
     $('#zoek').value = ''; await lijst(n.id);
@@ -290,8 +292,10 @@
     };
     d.showModal(); (d.querySelector('input[name=stStatus]:checked') || d.querySelector('input')).focus();
   }
-  function reservekopie(r){
-    const blob = new Blob([JSON.stringify({app: 'spirix-plattegrond-project', versie: 1, gemaakt: new Date().toISOString(), project: r})], {type: 'application/json'});
+  // met de foto's van de rondgangen (die staan in een aparte opslag; zie Fotos in opslag.js)
+  async function reservekopie(r){
+    let fotos = {}; try { fotos = await Fotos.alsData(r.id); } catch(e){}
+    const blob = new Blob([JSON.stringify(Object.assign({app: 'spirix-plattegrond-project', versie: 1, gemaakt: new Date().toISOString(), project: r}, Object.keys(fotos).length ? {fotos} : {}))], {type: 'application/json'});
     const el = document.createElement('a'); el.href = URL.createObjectURL(blob); el.download = `plattegrond-${(r.naam || 'project').replace(/[^\w-]+/g, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(el.href), 4000);
   }
@@ -431,7 +435,18 @@
       // dezelfde reservekopie nog eens terugzetten: herkenbaar als "(hersteld)", zodat je de twee uit elkaar houdt
       const namen = new Set((await Opslag.alle()).map(x => x.naam)); let naamN = pn;
       for (let i = 1; namen.has(naamN); i++) naamN = `${pn} (hersteld${i > 1 ? ' ' + i : ''})`;
-      await Opslag.bewaar({id: Opslag.nieuwId(), naam: naamN, adres: o.adres || '', gemaakt: new Date().toISOString(), schema: 2, data: d}); Opslag.vastzetten(); lijst(); return;
+      const nid = Opslag.nieuwId();
+      // welke foto's noemt het project (bevindingen en vastgelegde verslagen), en welke staan er in de reservekopie?
+      const rg = d.rondgang && typeof d.rondgang === 'object' ? d.rondgang : null, nodig = new Set();
+      if (rg){ for (const q of Array.isArray(rg.punten) ? rg.punten : []) for (const f of Array.isArray(q.fotos) ? q.fotos : []) if (Fotos.geldig(f)) nodig.add(f);
+        for (const r of Array.isArray(rg.rondes) ? rg.rondes : []) for (const q of (r && r.verslag && Array.isArray(r.verslag.punten)) ? r.verslag.punten : []) for (const f of Array.isArray(q.fotos) ? q.fotos : []) if (Fotos.geldig(f)) nodig.add(f); }
+      let teruggezet = 0, fotoFout = false;
+      if (o.fotos) try { teruggezet = await Fotos.uitData(nid, o.fotos); } catch(e){ fotoFout = true; console.warn('foto\'s uit de reservekopie niet teruggezet', e); }
+      const map = o.fotos && typeof o.fotos === 'object' ? o.fotos : {};
+      const mist = fotoFout ? nodig.size : [...nodig].filter(f => !Fotos.isData(map[f])).length;
+      await Opslag.bewaar({id: nid, naam: naamN, adres: o.adres || '', gemaakt: new Date().toISOString(), schema: 2, data: d}); Opslag.vastzetten(); lijst();
+      if (mist) await vraag(`Teruggezet als "${naamN}", maar ${mist === 1 ? 'één foto van de rondgang ontbreekt' : mist + ' foto\'s van de rondgang ontbreken'} in deze reservekopie${fotoFout ? ' (of konden niet worden bewaard: is de opslag van deze browser vol?)' : ''}. De bevindingen en verslagen staan er wel in; in het verslag staat op die plek "Foto niet in deze browser". Heb je een andere reservekopie met de foto's, zet die dan terug.`, 'Oké', null);
+      return;
     }
     if (/\.(png|jpe?g|webp|gif|bmp|heic|pdf|dxf|dwg)$/.test(naam) || /^image\//.test(f.type) || f.type === 'application/pdf'){ nieuw(f); return; }
     await vraag('Dit bestandstype ken ik niet. Kies een foto of scan (PNG of JPG), een PDF of een DXF-tekening.', 'Oké', null);
