@@ -37,6 +37,18 @@ async function zaai(ctx, basis){
     d2.symbols = [{ id: 'y1', t: 'nooduitgang', x: 1500, y: 500, dir: 0 }, { id: 'y2', t: 'brandblusser', x: 700, y: 300 }, { id: 'y3', t: 'brandmelder', x: 760, y: 300 }, { id: 'y4', t: 'verzamelplaats', x: 1560, y: 950 }];
     d2.routes = [{ id: 'r1', pts: [[420, 500], [1480, 500]] }];
     const b = leegProjectData('Compleet BV', 'Weg 2'); b.parts = [d2]; Revisie.kies(b, { vast: true, datum: '2026-12-01', versie: 1, door: 'QHSE' });
+    // concept met 19 soorten symbolen: de legenda past zich aan; bij Vaststellen gaat dat de indeling in
+    const d3 = nieuwDeel({ id: 'dv', name: 'Hal', w: 1600, h: 1000, ulAlpha: false, rev: '01-12-2026' }); muren(d3);
+    d3.locations = [{ id: 'o3', name: 'Kantine', x: 400, y: 500, rot: 0, lab: 'onder' }];
+    d3.symbols = ['nooduitgang', 'uitgang', 'verzamelplaats', 'noodontgrendeling', 'brandblusser', 'co2', 'slanghaspel', 'blusdeken', 'brandmelder', 'ehbo', 'aed', 'oogdouche', 'douche', 'brancard', 'afsluiter_gas', 'afsluiter_water', 'elektra', 'bhv_knop'].map((t, i) => ({ id: 'v' + i, t, x: 200 + i * 60, y: 300 }));
+    d3.routes = [{ id: 'rv', pts: [[420, 500], [220, 320]] }];
+    const d4 = nieuwDeel({ id: 'dw', name: 'Kantoor', w: 1600, h: 1000, ulAlpha: false, rev: '01-12-2026' }); muren(d4);
+    d4.locations = [{ id: 'o4', name: 'Gang', x: 400, y: 500, rot: 0, lab: 'onder' }]; d4.symbols = [{ id: 'w1', t: 'nooduitgang', x: 1500, y: 500 }]; d4.routes = [{ id: 'rw', pts: [[420, 500], [1480, 500]] }];
+    const c3 = leegProjectData('Veel BV', 'Weg 3'); c3.parts = [d3, d4]; c3.settings.engels = true;
+    await Opslag.bewaar({ id: 'veel', schema: 2, naam: 'Veel BV', adres: '', gemaakt: new Date().toISOString(), data: c3 });
+    // vastgesteld op het startscherm (daar wordt de legenda niet gemeten): de legenda blijft passend, de vingerafdruk van de vaststelling blijft
+    const c4 = JSON.parse(JSON.stringify(c3)); Revisie.kies(c4, { vast: true, datum: '2026-12-01', versie: 1, door: 'QHSE' });
+    await Opslag.bewaar({ id: 'veelstart', schema: 2, naam: 'Veel BV', adres: '', gemaakt: new Date().toISOString(), data: c4 });
     await Opslag.bewaar({ id: 'compleet', schema: 2, naam: 'Compleet BV', adres: '', gemaakt: new Date().toISOString(), data: b });
   });
   await pg.close();
@@ -128,6 +140,10 @@ async function open(ctx, basis, id, fouten){
     pnt = await e.evaluate(() => PLANCHECK.punten());
     ok(pnt.some(x => x.omdraaien && x.ids.includes('rd')), 'route vanaf de uitgang die op een andere route uitkomt: verkeerd om', pnt.map(x => x.tekst + ' ' + (x.ids || '')));
     await e.evaluate(() => { P().routes = P().routes.filter(r => r.id !== 'rd'); });
+    // een zijtak die 1–3 m van een uitgang begint en via een andere route naar diezelfde uitgang terugloopt: verkeerd om
+    const rev = await e.evaluate(() => { const p = P(), m = p.scale || guessMpx(p), u = p.symbols.find(s => s.id === 'u1'), d = 2 / m;
+      p.routes.push({ id: 're', pts: [[u.x - d, u.y + d * 0.2], [1205, 303]] }); renderPrint(); const pnt = PLANCHECK.punten(); p.routes = p.routes.filter(r => r.id !== 're'); return pnt.filter(x => x.ids && x.ids.includes('re')).map(x => x.omdraaien ? 'om' : 'los'); });
+    ok(rev.join() === 'om', 'zijtak die 2 m van de uitgang begint en terug naar die uitgang loopt: verkeerd om', rev);
     await e.evaluate(() => { const p = P(); p.symbols = p.symbols.filter(s => !['vz', 'u2'].includes(s.id)); p.routes = p.routes.filter(r => !['ra', 'rb', 'rc'].includes(r.id)); markDirty(); });
     // Ctrl+Z in het afdrukscherm na "Richting omdraaien"
     await e.evaluate(() => { P().routes.push({ id: 'r6', pts: [[1480, 480], [1000, 200]] }); markDirty(); openPrint('part'); }); await e.waitForTimeout(150);
@@ -213,6 +229,36 @@ async function open(ctx, basis, id, fouten){
     if (shots) await e.screenshot({ path: path.join(shots, 'blad-tweetalig-1440x900.png') });
     await e.evaluate(() => document.activeElement.blur()); await e.keyboard.press('Control+z'); await e.waitForTimeout(200); t = await blad();
     ok(!/EVACUATION PLAN/.test(t) && await e.evaluate(() => !DATA.settings.engels && Revisie.van(DATA.settings).status === 'vastgesteld'), 'Ctrl+Z: weer alleen Nederlands, weer Vastgesteld', { ov });
+    await e.close();
+    console.log('== vaststellen legt de passend gemaakte legenda per gebouwdeel vast');
+    e = await open(ctx, srv.basis, 'veel', pfout);
+    const leg = () => e.evaluate(async () => { openPrint('all'); await new Promise(r => setTimeout(r, 200)); const b = DATA.settings.blad.ontr.blokken.find(b => b.type === 'legenda');
+      return { stijl: [...document.querySelectorAll('#pvPages .page .bk-leg')].map(x => x.getAttribute('style')), b: { kolommen: b.kolommen, grootte: b.grootte, vast: b.vast } }; });
+    const voor = await leg();
+    await e.evaluate(() => closePrint()); await e.click('#statusKnop'); await e.check('#dlgStatusEd input[value=vastgesteld]'); await e.fill('#seDoor', 'QHSE'); await e.click('#seKnop'); await e.waitForTimeout(200);
+    const na = await leg(), st = await e.evaluate(() => Revisie.van(DATA.settings).status);
+    ok(voor.stijl.length === 2 && voor.stijl[0] !== voor.stijl[1], 'concept: de legenda past zich per gebouwdeel aan (19 soorten vs. 1)', voor);
+    ok(st === 'vastgesteld' && JSON.stringify(na.stijl) === JSON.stringify(voor.stijl) && na.b.kolommen === 5 && na.b.grootte === 3.5 && na.b.vast && na.b.vast.dv && !na.b.vast.dw,
+      'Vaststellen: per gebouwdeel vastgelegd (alleen waar het afwijkt), elk blad precies zoals bekeken', { voor, na, st });
+    ok(await e.evaluate(() => { const r = DATA.settings.revisie; return r.hash === Revisie.hash(DATA); }), 'de vastgelegde legenda zit in de vingerafdruk');
+    await e.evaluate(() => { document.activeElement.blur(); closePrint(); }); await e.keyboard.press('Control+z'); await e.waitForTimeout(200);
+    ok(await e.evaluate(() => { const b = DATA.settings.blad.ontr.blokken.find(b => b.type === 'legenda'); return !b.vast && Revisie.van(DATA.settings).status === 'concept'; }), 'Ctrl+Z: vastlegging en status samen terug');
+    await e.close();
+    e = await open(ctx, srv.basis, 'veelstart', pfout);
+    const hVeel = await e.evaluate(async () => (await Opslag.lees('veelstart')).data.settings.revisie.hash);
+    const vs = await e.evaluate(h0 => { const b = DATA.settings.blad.ontr.blokken.find(b => b.type === 'legenda'), r = DATA.settings.revisie; return { vast: b.vast, status: Revisie.van(DATA.settings).status, zelfde: r.hash === h0, aangevuld: Revisie.hash(DATA) !== h0 && Revisie._aangevuld.get(Revisie.hash(DATA)) === h0 }; }, hVeel);
+    ok(vs.status === 'vastgesteld' && vs.zelfde && vs.aangevuld && !vs.vast, 'vastgesteld op het startscherm: legenda niet alsnog vastgelegd, vingerafdruk van de vaststelling ongewijzigd, blijft vastgesteld', vs);
+    // schuiven, Ctrl+Z, bewaren: in de opslag nog steeds dezelfde vingerafdruk van de vaststelling, nog steeds vastgesteld
+    await e.evaluate(() => { document.activeElement.blur(); closePrint(); pushUndo(); P().symbols[0].x += 30; markDirty(); render(); }); await e.waitForTimeout(150);
+    await e.keyboard.press('Control+z'); await e.waitForTimeout(150); await e.evaluate(() => Bewaren.nu());
+    const opg = await e.evaluate(async () => { const d = (await Opslag.lees('veelstart')).data; return Object.assign({}, d.settings.revisie, { klopt: Revisie.hash(d) === d.settings.revisie.hash }); });
+    ok(opg.status === 'vastgesteld' && opg.hash === hVeel && opg.klopt, 'na schuiven, Ctrl+Z en bewaren: vingerafdruk van de vaststelling in de opslag ongewijzigd', opg);
+    await e.close();
+    e = await open(ctx, srv.basis, 'veelstart', pfout);
+    ok(await e.evaluate(() => Revisie.van(DATA.settings).status === 'vastgesteld'), 'opnieuw geopend: nog steeds vastgesteld');
+    await e.evaluate(() => { document.activeElement.blur(); closePrint(); pushUndo(); P().symbols[0].x += 30; markDirty(); render(); return Bewaren.nu(); });
+    const opg2 = await e.evaluate(async () => (await Opslag.lees('veelstart')).data.settings.revisie);
+    ok(opg2.status === 'concept' && opg2.versie === 2, 'een echte wijziging bewaard: concept, versie 2', opg2);
     await e.close();
     ok(pfout.length === 0, 'geen fouten in de pagina', pfout);
   } finally { await br.close(); srv.stop(); }

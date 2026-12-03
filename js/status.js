@@ -17,17 +17,42 @@ const STATUS = (() => {
   // bij het openen: wat de tekentafel en het blad zelf aanvullen (standaardteksten, standaardindeling) eerst aanmaken, en dan
   // de vingerafdruk van wat er nu staat als uitgangspunt nemen (alleen in het geheugen; bewaard wordt pas bij een wijziging).
   // Elke schrijfactie (startscherm, ander tabblad, bestand) controleert de vingerafdruk al bij het bewaren.
+  let rauw = null, rauw0 = null;
+  // wat er wordt bewaard (laden.js): is het plan nog vastgesteld met dezelfde vaststelling en is er sinds het openen niets aan de
+  // inhoud veranderd, dan de inhoud zoals hij in de opslag stond (zonder wat het openen aanvulde; dat vult het openen weer aan).
+  // Alleen wat buiten de vingerafdruk valt (status, onderlegger, interne velden) komt uit de tekentafel. Zo blijft de vingerafdruk
+  // van de vaststelling kloppen, ook voor een ander tabblad en een oudere versie van de app.
+  function opslagVorm(d){
+    const r = d && d.settings && d.settings.revisie;
+    if (!rauw || !r || r.status !== 'vastgesteld' || r.hash !== rauw.h0 || Revisie.hash(d) !== rauw.h1) return d;
+    const uit = JSON.parse(rauw.json), los = k => k[0] === '_' || ['ref', 'underlayUrl', 'refUrl'].includes(k);
+    for (const k of Object.keys(d)) if (k !== 'settings' && k !== 'parts') uit[k] = d[k];
+    uit.settings = uit.settings || {}; for (const k of Object.keys(uit.settings)) if (k[0] === '_') delete uit.settings[k];
+    for (const k of Object.keys(d.settings)) if (k === 'revisie' || k[0] === '_') uit.settings[k] = d.settings[k];
+    (uit.parts || []).forEach((p, i) => { const q = d.parts[i] || {}; for (const k of Object.keys(p)) if (los(k)) delete p[k]; for (const k of Object.keys(q)) if (los(k)) p[k] = q[k]; });
+    return Revisie.hash(uit) === r.hash ? uit : d;
+  }
   function meet(){
+    rauw = null; rauw0 = null;
     // eerst: klopt wat er is geladen (zoals het in de opslag staat, vóór wat laden.js en de tekentafel zelf aanvullen) met de opgeslagen
     // vingerafdruk? Zo niet: concept. Pas daarna aanvullen en de vingerafdruk opnieuw berekenen.
     const r0 = S().revisie;
     if (r0 && typeof r0 === 'object' && r0.status === 'vastgesteld'){
       let geladen = null; try { geladen = JSON.parse(window.PLAN_OPSLAG || document.getElementById('plan-data').textContent); } catch(e){}
-      if (geladen && geladen.settings){ geladen.settings.revisie = JSON.parse(JSON.stringify(r0)); if (Revisie.controleer(geladen, window.PLAN_NAAM)){ S().revisie = geladen.settings.revisie; bijPiek(); return; } }
+      if (geladen && geladen.settings){ geladen.settings.revisie = JSON.parse(JSON.stringify(r0)); if (Revisie.controleer(geladen, window.PLAN_NAAM)){ S().revisie = geladen.settings.revisie; bijPiek(); return; }
+        if (r0.hash && Revisie.hash(geladen) === r0.hash) rauw0 = JSON.stringify(geladen); }
     }
     try { const T = S(); if (!T.texts && typeof DEFAULT_TEXTS !== 'undefined') T.texts = JSON.parse(JSON.stringify(DEFAULT_TEXTS)); if (typeof BLAD !== 'undefined'){ BLAD.sjabloon(false); BLAD.sjabloon(true); } } catch(e){}   // eslint-disable-line no-undef
+    // De vingerafdruk van een vaststelling (r.hash) verandert nooit. Verandert het aanvullen bij het openen iets (een plan dat op
+    // het startscherm is vastgesteld en nog nooit in de tekentafel open was), dan geldt de aangevulde inhoud in dit tabblad als
+    // dezelfde (Revisie._aangevuld, alleen in het geheugen), en bewaart opslagVorm de inhoud zoals hij in de opslag stond zolang
+    // er niets aan veranderde. De legenda wordt bij het openen niet vastgelegd: een op het startscherm vastgesteld plan houdt
+    // een passende legenda (pas:1); alleen vaststellen in de tekentafel legt hem vast zoals hij dan op het blad staat.
     // (en de afgedrukte bedrijfsnaam vastleggen als die nog niet bij de vaststelling stond; bewaard bij de volgende keer bewaren)
-    const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld'){ r.hash = Revisie.hash(DATA); if (typeof r.bedrijf !== 'string' && Revisie.drukNaam(DATA)) r.bedrijf = Revisie.drukNaam(DATA); }
+    const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld'){ const h = Revisie.hash(DATA);
+      if (!r.hash) r.hash = h;   // vastgesteld in de vorige versie van de app (zonder vingerafdruk): de inhoud van nu
+      else if (h !== r.hash && rauw0 !== null){ Revisie._aangevuld.set(h, r.hash); rauw = {json: rauw0, h0: r.hash, h1: h}; }
+      if (r.inhoud) r.inhoud = Revisie.inhoud(DATA); if (typeof r.bedrijf !== 'string' && Revisie.drukNaam(DATA)) r.bedrijf = Revisie.drukNaam(DATA); }
     bijPiek();
   }
 
@@ -55,6 +80,7 @@ const STATUS = (() => {
           <div class="field" style="width:110px"><label for="seVersie">Versie</label><input type="number" id="seVersie" min="1" max="999" step="1"></div></div>
           <div class="field"><label for="seDoor">Vastgesteld door (komt onderaan op de plattegronden)</label><input type="text" id="seDoor" maxlength="80" placeholder="bijv. QHSE-manager"></div>
           <p class="muted" id="seHint" style="margin:0 0 6px"></p></div>
+        <div id="seWijz"></div>
         <p class="muted" style="margin:6px 0 12px">De status staat onderaan op elk blad; een concept krijgt daar ook de markering CONCEPT. Wijzig je een vastgesteld plan (ook "vastgesteld door"), dan wordt het vanzelf weer concept met het volgende versienummer.</p>
         <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" type="button" data-x>Annuleren</button><button class="btn primary" id="seKnop">Opslaan</button></div></div></form>`;
       document.body.appendChild(d);
@@ -69,7 +95,10 @@ const STATUS = (() => {
         if (proef.fout){ const x = $('#seVersie'); x.setCustomValidity(proef.fout); x.reportValidity(); x.focus(); x.select(); return; }
         d.close();
         if (!proef.gewijzigd) return;
-        pushUndo(); const nieuw = Revisie.kies(DATA, keuze).status; bijPiek(); markDirty(); toon(); herteken(); try { renderProps(); } catch(e){}   // eslint-disable-line no-undef
+        pushUndo();
+        // vaststellen: de passend gemaakte legenda in de indeling vastleggen (zit dan in de vingerafdruk)
+        if (vast) try { if (typeof BLAD !== 'undefined' && BLAD.legendaVastleggen) BLAD.legendaVastleggen(); } catch(e){}   // eslint-disable-line no-undef
+        const nieuw = Revisie.kies(DATA, keuze).status; bijPiek(); markDirty(); toon(); herteken(); try { renderProps(); } catch(e){}   // eslint-disable-line no-undef
         // (de revisiedatum in het paneel volgt de datum van vaststellen)
         melding(vast ? `Vastgesteld: versie ${nieuw.versie}, ${Revisie.dag(nieuw.datum)}. Dat staat nu onderaan op elk blad.` : `Het plan is concept${nieuw.versie ? ', versie ' + nieuw.versie : ''}. Op het blad staat nu CONCEPT.`);
       };
@@ -80,7 +109,17 @@ const STATUS = (() => {
     $('#seDatum').value = v.status === 'vastgesteld' ? v.datum || '' : Revisie.vandaag(); $('#seVersie').value = Revisie.volgende(S()); $('#seDoor').value = S().vastgesteld || '';
     $('#seVersie').setCustomValidity(''); $('#seVersie').oninput = () => $('#seVersie').setCustomValidity('');
     $('#seHint').textContent = (v.laatste ? `Laatst vastgestelde versie: ${v.laatste}. Opnieuw vaststellen kan met versie ${Revisie.minimum(S())} of hoger. ` : '') + 'De datum van vaststellen staat onderaan op elk blad ("Vastgesteld op …"); de revisiedatum per gebouwdeel blijft.';
-    bij(); d.showModal(); d.querySelector('input[name=seStatus]:checked').focus();
+    // wat er sinds de vorige vaststelling veranderde (wijzigingen.js), met "Op de kaart"
+    try { const w = $('#seWijz'); w.innerHTML = typeof WIJZIGINGEN !== 'undefined' ? WIJZIGINGEN.html() : '';   // eslint-disable-line no-undef
+      const k = $('#wzKaart'); if (k) k.onclick = () => { d.close(); WIJZIGINGEN.toon(); }; } catch(e){}   // eslint-disable-line no-undef
+    bij(); d.showModal(); passendOpScherm(d); d.querySelector('input[name=seStatus]:checked').focus();   // focus schuift het beeld naar het venster
+  }
+  // op een smal scherm (telefoon) kan de tekentafel breder zijn dan wat je ziet: het venster dan in het zichtbare deel, en scrollbaar
+  function passendOpScherm(d){
+    const vv = window.visualViewport, w = vv ? vv.width : innerWidth, h = vv ? vv.height : innerHeight;
+    if (w >= 520){ d.style.position = ''; d.style.left = ''; d.style.top = ''; d.style.margin = ''; d.style.width = ''; d.style.maxHeight = ''; return; }
+    // links bovenin de pagina (niet in het midden van een tekentafel die breder is dan het scherm), op schermbreedte
+    Object.assign(d.style, {position: 'fixed', margin: '0', left: '8px', top: '8px', width: (w - 16) + 'px', maxWidth: (w - 16) + 'px', maxHeight: (h - 16) + 'px', overflow: 'auto'});
   }
   const melding = t => { try { NAV.toast(t, {sluit: true, ms: 9000}); } catch(e){ try { flash(t); } catch(x){} } };
   // de voettekst op het blad volgt de status
@@ -105,7 +144,7 @@ const STATUS = (() => {
   undo = om(undo); redo = om(redo);
 
   meet(); toon();
-  return {toon, venster, meet, controleer, get piek(){ return piek; },
+  return {toon, venster, meet, controleer, opslagVorm, get piek(){ return piek; },
     // status uit een ander tabblad overgenomen ("Mijn versie bewaren"): die geldt alleen voor de inhoud die daar is vastgesteld
     overgenomen(){ Revisie.hoogste(S(), {laatste: piek}); controleer(); bijPiek(); toon(); herteken(); }};
 })();

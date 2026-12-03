@@ -68,7 +68,7 @@ const NAV = (() => {
     const b = vakVan(P(), new Set(sel)); if (!b) return;
     zoomNaarVak(b.x0, b.y0, b.x1, b.y1, 80, Math.max(4, zoomNu()));   // niet verder dan 400% (tenzij je al verder was)
   }
-  N.zoomOp = zoomOp; N.zoomNu = zoomNu; N.zoomAlles = zoomAlles; N.zoomSelectie = zoomSelectie;
+  N.zoomOp = zoomOp; N.zoomNu = zoomNu; N.zoomAlles = zoomAlles; N.zoomSelectie = zoomSelectie; N.zoomNaarVak = zoomNaarVak;
   window.zoomBy = f => zoomOp(zoomNu() / f);   // de knoppen + en − van de tekentafel: f > 1 = uitzoomen
 
   /* ---------- wiel, touchpad en knijpen ---------- */
@@ -279,7 +279,9 @@ const NAV = (() => {
     if (!$('#printView').hidden || !$('#home').hidden) return;
     let o, nu; try { o = JSON.parse(voor); nu = JSON.parse(snapshot()); } catch(e){ return; }
     // de stap was een wijziging in de indeling van het afdrukblad: niet stil op de achtergrond, maar het blad laten zien
-    if (typeof BLAD !== 'undefined' && BLAD.toonIndeling && JSON.stringify((o.s || {}).blad || null) !== JSON.stringify((nu.s || {}).blad || null)){
+    // (de bij vaststellen vastgelegde legenda, blok.vast, telt niet: dat is de vaststelling zelf, niet een andere indeling)
+    const indeling = s => JSON.stringify((s || {}).blad || null, (k, v) => k === 'vast' ? undefined : v);
+    if (typeof BLAD !== 'undefined' && BLAD.toonIndeling && indeling(o.s) !== indeling(nu.s)){
       BLAD.toonIndeling(`${wat} in de indeling van het afdrukblad (die stap stond als laatste in de geschiedenis). Daarom zie je nu het blad. Terug naar de tekening: "Terug naar bewerken".`); return; }
     const anders = []; (o.p || []).forEach((q, i) => { if (JSON.stringify(q) !== JSON.stringify(nu.p[i])) anders.push(i); });
     if (!anders.length || anders.includes(cur)) return;

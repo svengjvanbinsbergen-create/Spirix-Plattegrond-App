@@ -12,10 +12,12 @@ const Bewaren = (() => {
   // ander tabblad (het startscherm) de status veranderde
   const statusVan = s => JSON.stringify({r: (s && s.revisie) || null, v: (s && s.vastgesteld) || ''});
   let basisStatus = '';
+  // zonder wat het openen aanvulde, zolang een vastgesteld plan niet veranderde (status.js)
+  const opslagVorm = d => { try { return typeof STATUS !== 'undefined' && STATUS.opslagVorm ? STATUS.opslagVorm(d) : d; } catch(e){ return d; } };   // eslint-disable-line no-undef
   let rec = null, timer = null, bezig = false, nogEens = false, basis = '', herladen = false, kanaal = null, weg = false, wijzigingen = 0;
   function schrijf(){
     try { if (typeof STATUS !== 'undefined') STATUS.controleer(); } catch(e){}   // eslint-disable-line no-undef
-    rec.data = JSON.parse(JSON.stringify(DATA));   // eslint-disable-line no-undef
+    rec.data = opslagVorm(JSON.parse(JSON.stringify(DATA)));   // eslint-disable-line no-undef
     // de projectnaam is van het startscherm (los van de bedrijfsnaam op de plattegronden); bewaarAls neemt hem over uit de opslag
     return Opslag.bewaarAls(rec, basis).then(r => {
       if (r.ok){ basis = Opslag.stempel(rec); try { if (kanaal) kanaal.postMessage({id, stempel: basis}); } catch(e){}
@@ -80,7 +82,7 @@ const Bewaren = (() => {
     a.download = `plattegrond-${(r.naam || 'project').replace(/[^\w-]+/g, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
-  function metHuidigeData(){ const r = Object.assign({}, rec, {data: JSON.parse(JSON.stringify(DATA))}); delete r.stempel; return r; }   // eslint-disable-line no-undef
+  function metHuidigeData(){ const r = Object.assign({}, rec, {data: opslagVorm(JSON.parse(JSON.stringify(DATA)))}); delete r.stempel; return r; }   // eslint-disable-line no-undef
   async function verwijderd(){
     if (weg) return; weg = true;
     B.fout = new Error('Dit project is verwijderd in een ander tabblad'); B.fout.weg = true;
@@ -168,6 +170,8 @@ const Bewaren = (() => {
     await laad('js/navigatie.js');
     await laad('js/status.js');
     await laad('js/plancheck.js');
+    await laad('js/routevoorstel.js');
+    await laad('js/wijzigingen.js');
   } catch(e){ document.getElementById('laden').textContent = 'De tekentafel kon niet worden geladen. Herlaad de pagina.'; console.error(e); return; }
   Bewaren._koppel(rec);
   document.getElementById('laden').remove();

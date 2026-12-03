@@ -177,6 +177,25 @@ const BLAD = (() => {
       return {kol: k0, g: g0};
     });
   }
+  /* bij Vaststellen: wat de legenda per gebouwdeel zelf passend maakte (kolommen, lettergrootte) vastleggen in de indeling
+     (legenda.vast = {deel-id: {kol, g}}; alleen delen die afwijken van de ingestelde maat). Dan zit het in de vingerafdruk, en drukt
+     elk blad precies af zoals het werd bekeken toen het werd vastgesteld, ook als de manier van passend maken later verandert.
+     Een concept past zich gewoon aan; bij de volgende vaststelling wordt het opnieuw vastgelegd. Geeft het aantal legenda's. */
+  function legendaVastleggen(){
+    let n = 0;
+    for (const cal of [false, true]){
+      const T = sjabloon(cal), list = alleBladen(cal);
+      for (const b of T.blokken.filter(x => x.type === 'legenda')){
+        const k0 = Math.max(1, b.kolommen || 1), g0 = b.grootte || 3.5, vast = {};
+        for (const [p, o] of bladenVoor(b, list)){ const k = legendaKeuze(T, b, p, o, cal, cal ? calLegendHTML(p) : legendHTML(p));
+          if (k.kol !== k0 || Math.abs(k.g - g0) > 1e-9) vast[p.id] = {kol: k.kol, g: Math.round(k.g * 100) / 100}; }
+        b.vast = vast; n++;
+      }
+    }
+    return n;
+  }
+  // zijn de legenda's al vastgelegd (na een vaststelling met deze werkwijze)?
+  const legendaVastgelegd = () => [false, true].every(cal => sjabloon(cal).blokken.filter(x => x.type === 'legenda').every(b => b.vast && typeof b.vast === 'object'));
   // de lettergrootte van een tekstvak zoals hij wordt afgedrukt, in mm op het papier zelf (plancheck)
   function tekstOpPapier(b, p, o){
     const T = sjabloon(false), k = tweetalig(b) ? tekstKeuze(T, b, p, o, false) : null;
@@ -215,7 +234,9 @@ const BLAD = (() => {
       case 'legenda': {
         const h = cal ? calLegendHTML(p) : legendHTML(p);
         // veel soorten symbolen (of tweetalig): eerst zelf passend maken (meer kolommen, kleinere regels), pas daarna "past niet"
-        const k = b._keuze || (pasAan() ? legendaKeuze(T, b, p, o, cal, h) : {kol: Math.max(1, b.kolommen || 1), g: b.grootte || 3.5});
+        // vastgesteld en vastgelegd: precies zoals bij het vaststellen; anders (concept, of vastgesteld vóór het vastleggen) passend maken
+        const basis = {kol: Math.max(1, b.kolommen || 1), g: b.grootte || 3.5}, vastNu = Revisie.van(DATA.settings).status === 'vastgesteld';
+        const k = b._keuze || (vastNu && b.vast && typeof b.vast === 'object' ? (b.vast[p.id] || basis) : pasAan() ? legendaKeuze(T, b, p, o, cal, h) : basis);
         return `<div class="bk-leg" style="grid-template-columns:repeat(${k.kol},1fr);font-size:${+k.g.toFixed(2)}mm">${h}</div>`; }
       case 'tekst': {
         const k = tweetalig(b) ? b._keuze || tekstKeuze(T, b, p, o, cal) : null, en = k && (k.kort ? EN_KORT[b.bron] : EN_TEKST[b.bron]), enTekst = en && k.kort !== 2, kopEn = en && KOPPEN[b.bron].includes(String(b.kop || '').replace(/\s+/g, ' ').trim().toUpperCase()) ? `${/\n/.test(b.kop) ? '<br>' : ' · '}<span class="en">${en.kop}</span>` : '';   // kop van één regel: Engels erachter
@@ -929,6 +950,7 @@ const BLAD = (() => {
     const oud = DATA.settings && DATA.settings.blad; const uit = r0.apply(this, arguments);
     if (oud){ const nu = DATA.settings.blad = DATA.settings.blad || {}; for (const k of Object.keys(oud)) if (!(k in nu)) nu[k] = oud[k]; }
     return uit; }; }
+  B.legendaVastleggen = legendaVastleggen; B.legendaVastgelegd = legendaVastgelegd;
   B.sjabloon = sjabloon; B.bladHTML = bladHTML; B.overloop = overloop; B.tekstOpPapier = tekstOpPapier; B.MIN_LEES = MIN_LEES;
   B.merkStap = () => { if (undoStack.length) merk(undoStack[undoStack.length - 1]); };   // plancheck: deze tekenstap mag ook in het afdrukscherm ongedaan   // plancheck.js: tekst die niet past
   // Ctrl+Z op de tekentafel raakte de indeling van het blad: laat dat zien in plaats van het stil terug te draaien op de achtergrond

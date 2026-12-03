@@ -19,6 +19,8 @@ Ontruimingsplattegronden en calamiteitenplattegronden voor de brandweer maken en
 | `js/navigatie.js` | Navigeren, selecteren en kopiëren/plakken op de tekentafel (zoals Figma en tldraw); draait na `editor.js` |
 | `js/blad.js`, `css/blad.css` | Afdrukblad met vrije indeling: slimme hulplijnen en maten, grepen op alle hoeken en zijkanten, pijltjestoetsen (ook zoomen op het blad) |
 | `js/plancheck.js` | Plancheck vóór afdrukken (NEN-ISO 23601): nooduitgang, vluchtroutes vanaf elke "U bevindt zich hier" en naar een uitgang, blusmiddel, melder, verzamelplaats, legenda, noordpijl, revisiedatum, en hoe groot symbolen en tekst op papier komen |
+| `js/routevoorstel.js` | Vluchtroute voorstellen: kortste route van "U bevindt zich hier" naar de dichtstbijzijnde nooduitgang, om de muren heen en door deuren (niet door ramen); eerst als gestreept voorstel, Overnemen is één stap in Ongedaan maken. |
+| `js/wijzigingen.js` | Wat is er veranderd sinds de vorige vaststelling: per gebouwdeel in het statusvenster (op basis van `revisie.inhoud`, de samenvatting die bij elke vaststelling wordt bewaard) en "Op de kaart" (nieuw, aangepast en verschoven omcirkeld, weg als kruisje). |
 | `js/opslag.js` | Opslag (IndexedDB), migratie (projectnaam los van de bedrijfsnaam), en `Revisie`: de status van het plan (één bron voor startscherm, tekentafel en blad) |
 | `js/status.js` | Status van het plan in de tekentafel: label bovenaan, venster, en een wijziging aan een vastgesteld plan maakt het weer concept (volgende versie) |
 | `tests/navigatie.test.js` | Playwright-test voor zoomen, schuiven, selecteren en kopiëren/plakken: `node tests/navigatie.test.js` |

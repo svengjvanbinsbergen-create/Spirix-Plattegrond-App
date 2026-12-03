@@ -430,3 +430,18 @@ a.btn{text-decoration:none;color:inherit}
 .pc-ok{margin:0;padding:12px 14px;border-radius:12px;background:#E2F0E8;color:#0E5A3C;font-weight:700;line-height:1.45}
 @media (max-width:600px){.pc-lijst li{grid-template-columns:24px minmax(0,1fr)}.pc-lijst li .btn{grid-column:2;justify-self:start}}
 .pc-kn{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+/* vluchtroute voorstellen (routevoorstel.js) */
+.rv-balk{position:absolute;left:12px;top:12px;z-index:7;width:min(620px,calc(100% - 200px));background:#fff;border:1px solid var(--line);border-left:4px solid var(--green);border-radius:var(--r);padding:10px 12px;display:flex;gap:12px;align-items:center;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.rv-balk .rv-kn{display:flex;gap:8px;flex:none}
+.rv-veld{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+@media (max-width:760px){.rv-balk{width:calc(100% - 24px);top:56px;flex-direction:column;align-items:stretch}.rv-balk .rv-kn{justify-content:flex-end}}
+/* wat is er veranderd sinds de vorige vaststelling (wijzigingen.js) */
+.wz{border:1px solid var(--line);border-left:4px solid #d97706;border-radius:var(--r);padding:8px 10px;margin:4px 0 10px;background:#fffaf2}
+.wz .wz-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.wz p{margin:4px 0 0}
+.wz-l{margin:6px 0 0;padding-left:18px;max-height:220px;overflow:auto}
+.wz-l ul{margin:2px 0 4px;padding-left:16px}
+.wz-balk{border-left-color:#d97706}
+.rv-balk .rv-vm{font-size:13px;color:var(--warn)}
+.rv-balk.rv-smal{position:fixed;transform:none;flex-direction:column;align-items:stretch;max-height:45vh;overflow:auto;z-index:40}
+.rv-balk.rv-smal .rv-kn{justify-content:flex-end}
