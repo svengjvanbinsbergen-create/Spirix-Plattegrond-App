@@ -238,7 +238,8 @@ const Revisie = {
       if (zelfde) return {gewijzigd: false};
       if (!(versie >= Revisie.minimum(s))) return {fout: `Versie ${oud.laatste || oud.versie} is al vastgesteld. Een nieuwe vaststelling krijgt versie ${Revisie.minimum(s)} of hoger.`, minimum: Revisie.minimum(s)};
       s.vastgesteld = door;
-      nieuw = {status: 'vastgesteld', datum, versie, laatste: versie, t};
+      // pas: 1 = vastgesteld met een blad dat zichzelf passend maakt (legenda); oudere vaststellingen drukken precies zoals ze toen waren
+      nieuw = {status: 'vastgesteld', datum, versie, laatste: versie, t, pas: 1};
       s.revisie = nieuw; nieuw.hash = Revisie.hash(data);
       const druk = Revisie.drukNaam(data, keuze.naam); if (druk) nieuw.bedrijf = druk;
     } else {

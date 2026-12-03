@@ -123,6 +123,11 @@ async function open(ctx, basis, id, fouten){
     await e.waitForTimeout(150); pnt = await e.evaluate(() => PLANCHECK.punten());
     ok(!pnt.some(x => x.ids && x.ids.some(i => ['ra', 'rb', 'rc', 'r9'].includes(i))), 'routenet: uitgang → verzamelplaats, aansluitende zijtak en zijtak vanaf een tweede uitgang zijn goed', pnt.map(x => x.tekst + ' ' + (x.ids || '')));
     ok(pnt.some(x => x.ids && x.ids.includes('r8')), 'een doodlopende route wordt nog steeds gemeld');
+    // verkeerd om, ook als het verkeerde eind net een goede route raakt: begint bij de uitgang en komt uit op een andere route
+    await e.evaluate(() => { P().routes.push({ id: 'rd', pts: [[1495, 505], [1205, 303]] }); renderPrint(); }); await e.waitForTimeout(100);
+    pnt = await e.evaluate(() => PLANCHECK.punten());
+    ok(pnt.some(x => x.omdraaien && x.ids.includes('rd')), 'route vanaf de uitgang die op een andere route uitkomt: verkeerd om', pnt.map(x => x.tekst + ' ' + (x.ids || '')));
+    await e.evaluate(() => { P().routes = P().routes.filter(r => r.id !== 'rd'); });
     await e.evaluate(() => { const p = P(); p.symbols = p.symbols.filter(s => !['vz', 'u2'].includes(s.id)); p.routes = p.routes.filter(r => !['ra', 'rb', 'rc'].includes(r.id)); markDirty(); });
     // Ctrl+Z in het afdrukscherm na "Richting omdraaien"
     await e.evaluate(() => { P().routes.push({ id: 'r6', pts: [[1480, 480], [1000, 200]] }); markDirty(); openPrint('part'); }); await e.waitForTimeout(150);
@@ -144,6 +149,7 @@ async function open(ctx, basis, id, fouten){
     e = await open(ctx, srv.basis, 'compleet', pfout);
     k = await knop(); pnt = await e.evaluate(() => PLANCHECK.punten());
     ok(k === 'Plancheck ✓' && pnt.length === 0, 'compleet plan: Plancheck ✓, geen punten', { k, pnt: pnt.map(x => x.tekst) });
+    ok(await e.evaluate(() => Revisie.van(DATA.settings).pas === 1), 'vaststellen legt vast dat het blad zich passend maakt (revisie.pas)');
     // tekst die niet past: geen ✓
     const ovl = await e.evaluate(async () => { const S = DATA.settings, oud = S.texts && S.texts.brand; S.texts = S.texts || {}; S.texts.brand = Array(80).fill('Een hele lange regel tekst die echt niet meer in het vak past.').join('\n'); renderPrint();
       await new Promise(r => setTimeout(r, 150));
@@ -185,6 +191,16 @@ async function open(ctx, basis, id, fouten){
       document.querySelector(`#pvPaper [data-p="${pap}"]`).click(); P().symbols = sy; S.blad.ontr = oud; renderPrint(); return out; });
     ok(Object.entries(a4).filter(([k]) => k !== 'advies').every(([, x]) => !x.over.length && !x.klein.length && x.mm >= 2), 'tweetalig met 19 soorten symbolen: alles past, ook op A4 letters ≥ 2 mm', a4);
     ok(a4.advies.length === 1 && /^let: Tekstvak "WAT TE DOEN BIJ ONTRUIMING": de letters komen 1,8 mm groot op papier \(A4\)/.test(a4.advies[0]), 'te kleine instructietekst: advies in de plancheck', a4.advies);
+    // de legenda past zich alleen aan bij een concept of een plan dat met deze werkwijze is vastgesteld; een ouder vastgesteld plan drukt zoals het was
+    const lg = await e.evaluate(async () => { const S = DATA.settings, oud = S.blad.ontr, sy = P().symbols, en = S.engels, r = S.revisie, out = {};
+      P().symbols = sy.concat(['uitgang', 'noodontgrendeling', 'co2', 'slanghaspel', 'blusdeken', 'ehbo', 'aed', 'oogdouche', 'douche', 'brancard', 'afsluiter_gas', 'afsluiter_water', 'elektra', 'bhv_knop'].map((t, i) => ({ id: 'x' + i, t, x: 200 + i * 80, y: 200 })));
+      S.blad.ontr = BLAD.nieuwSjabloon('onder', false); S.engels = true;
+      const stijl = async () => { renderPrint(); await new Promise(r => setTimeout(r, 120)); return document.querySelector('#pvPages .page .bk-leg').getAttribute('style'); };
+      S.revisie = Object.assign({}, r, { status: 'vastgesteld', pas: 1 }); out.nieuw = await stijl();
+      S.revisie = Object.assign({}, r, { status: 'vastgesteld' }); delete S.revisie.pas; out.oud = await stijl();
+      S.revisie = { status: 'concept' }; out.concept = await stijl();
+      S.revisie = r; S.engels = en; P().symbols = sy; S.blad.ontr = oud; renderPrint(); return out; });
+    ok(lg.oud === 'grid-template-columns:repeat(5,1fr);font-size:3.5mm' && lg.concept !== lg.oud && lg.nieuw === lg.concept, 'legenda passend: wel bij concept en nieuw vastgesteld, niet bij een ouder vastgesteld plan', lg);
     // een zelf geschreven tekst krijgt geen (verkeerde) vertaling
     const eig = await e.evaluate(async () => { const S = DATA.settings, oud = S.texts && S.texts.brand; S.texts = S.texts || {}; S.texts.brand = 'Eigen brandinstructie.'; renderPrint(); await new Promise(r => setTimeout(r, 100));
       const t = document.querySelector('#pvPages .page').innerText; S.texts.brand = oud; renderPrint(); return { fire: /IN CASE OF FIRE/.test(t), acc: /IN CASE OF AN ACCIDENT/.test(t) }; });

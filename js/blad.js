@@ -164,6 +164,8 @@ const BLAD = (() => {
       return {g: g0, kort: 2};
     });
   }
+  // een vastgesteld plan drukt precies zoals het werd vastgesteld: alleen concepten en plannen die zijn vastgesteld met deze werkwijze (revisie.pas) passen zich aan
+  const pasAan = () => { const r = Revisie.van(DATA.settings); return r.status !== 'vastgesteld' || r.pas >= 1; };
   // legenda: eerst meer kolommen (als ze breed genoeg blijven), dan stap voor stap kleinere regels tot de leesbare ondergrens
   function legendaKeuze(T, b, p, o, cal, h){
     const g0 = b.grootte || 3.5, k0 = Math.max(1, b.kolommen || 1), kmax = Math.max(k0, Math.min(k0 + 2, Math.floor(b.w / 30)));
@@ -213,7 +215,7 @@ const BLAD = (() => {
       case 'legenda': {
         const h = cal ? calLegendHTML(p) : legendHTML(p);
         // veel soorten symbolen (of tweetalig): eerst zelf passend maken (meer kolommen, kleinere regels), pas daarna "past niet"
-        const k = b._keuze || legendaKeuze(T, b, p, o, cal, h);
+        const k = b._keuze || (pasAan() ? legendaKeuze(T, b, p, o, cal, h) : {kol: Math.max(1, b.kolommen || 1), g: b.grootte || 3.5});
         return `<div class="bk-leg" style="grid-template-columns:repeat(${k.kol},1fr);font-size:${+k.g.toFixed(2)}mm">${h}</div>`; }
       case 'tekst': {
         const k = tweetalig(b) ? b._keuze || tekstKeuze(T, b, p, o, cal) : null, en = k && (k.kort ? EN_KORT[b.bron] : EN_TEKST[b.bron]), enTekst = en && k.kort !== 2, kopEn = en && KOPPEN[b.bron].includes(String(b.kop || '').replace(/\s+/g, ' ').trim().toUpperCase()) ? `${/\n/.test(b.kop) ? '<br>' : ' · '}<span class="en">${en.kop}</span>` : '';   // kop van één regel: Engels erachter
@@ -274,14 +276,19 @@ const BLAD = (() => {
     return false;
   }
   let meetBak = null;
+  const gemeten = new Map();   // blok-HTML → past niet (leeg bij nieuwe lettertypen)
   function blokPastNiet(T, b, p, o, cal){
     if (!meetBak || !meetBak.isConnected){
       meetBak = document.createElement('div'); meetBak.setAttribute('aria-hidden', 'true');
       meetBak.style.cssText = 'position:fixed;left:-30000px;top:0;visibility:hidden;pointer-events:none';
       document.body.appendChild(meetBak);
     }
-    meetBak.innerHTML = paginaOpen(T, cal) + blokHTML(T, b, p, o, cal, 0) + '</div>';
-    const r = pastNiet(meetBak.querySelector('.bb')); meetBak.innerHTML = ''; return r;
+    // alleen blokken meten die veranderden: dezelfde HTML op hetzelfde blad geeft dezelfde uitkomst
+    const html = paginaOpen(T, cal) + blokHTML(T, b, p, o, cal, 0) + '</div>';
+    if (gemeten.has(html)) return gemeten.get(html);
+    meetBak.innerHTML = html;
+    const r = pastNiet(meetBak.querySelector('.bb')); meetBak.innerHTML = '';
+    if (gemeten.size > 500) gemeten.clear(); gemeten.set(html, r); return r;
   }
   // op welke bladen moet dit blok passen? Een tekst is overal gelijk; de legenda hangt af van het gebouwdeel.
   function bladenVoor(b, list){
@@ -613,7 +620,7 @@ const BLAD = (() => {
   }
   const verbergGidsen = () => { const o = document.querySelector('#pvPages .bw-gids'); if (o){ o.innerHTML = ''; o.hidden = true; } };
   // pijltjestoetsen: 1 mm, Shift = 10 mm, Alt = 0,1 mm; een reeks tikken vlak na elkaar is één stap in Ongedaan maken
-  let duw = null, duwT = null;
+  let duw = null, duwT = null, duwM = 0;
   function duwBlok(dx, dy){
     const b = sel && blok(sel); if (!b) return false;
     const T = sjabloon(isCal()), [W, H] = maat(T), nu = Date.now();
@@ -622,7 +629,9 @@ const BLAD = (() => {
     b.x = rond(Math.max(0, Math.min(Math.max(0, W - b.w), b.x + dx))); b.y = rond(Math.max(0, Math.min(Math.max(0, H - b.h), b.y + dy)));
     if (vervolg){ duw.t = nu; markDirty(); }
     else if (stapAls(voor)) duw = {id: b.id, voor, t: nu};
-    naBlokWijziging(b, T, false); markeerScherm();
+    naBlokWijziging(b, T, false);
+    // meten pas als de toetsen even stilstaan (bij ingedrukt houden niet bij elke stap)
+    cancelAnimationFrame(duwM); duwM = requestAnimationFrame(markeerScherm);
     clearTimeout(duwT); duwT = setTimeout(verbergGidsen, 1200);
     return true;
   }
@@ -808,7 +817,7 @@ const BLAD = (() => {
       ev.preventDefault(); ev.stopImmediatePropagation(); go.click();
     }, true);
     // lettertypes die later binnenkomen veranderen de maat van de tekst: opnieuw meten
-    try { document.fonts.addEventListener('loadingdone', () => { if (!$('#printView').hidden) markeerScherm(); }); } catch(e){}
+    try { document.fonts.addEventListener('loadingdone', () => { gemeten.clear(); keuzes.clear(); if (!$('#printView').hidden) markeerScherm(); }); } catch(e){}
     $('#printView').insertAdjacentHTML('beforeend', '<aside id="bwPaneel" class="bw-paneel"></aside>');
     // zoomen: percentage met menu, wiel, knijpen (touchpad en tablet), spatie+slepen en de middelste muisknop
     $('#pvCount').insertAdjacentHTML('afterend', '<button class="btn pv-zoom" id="pvZoom" type="button" title="Zoom: klik voor meer keuzes" aria-haspopup="menu">100%</button>');

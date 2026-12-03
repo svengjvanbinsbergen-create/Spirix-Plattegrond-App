@@ -53,9 +53,13 @@ const PLANCHECK = (() => {
         const doelen = (p.symbols || []).filter(s => UIT.includes(s.t) || s.t === 'verzamelplaats'), deuren = doelen.filter(s => UIT.includes(s.t));
         const dicht = 3 / mpp, aan = 1 / mpp;   // binnen 3 m van een uitgang; een zijtak sluit aan binnen 1 m van een andere route
         const bij = (q, l) => l.some(d => Math.hypot(q[0] - d.x, q[1] - d.y) <= dicht);
-        const goed = new Set(r.filter(x => bij(x.pts.at(-1), doelen)));
-        for (let n = true; n;){ n = false;
-          for (const x of r) if (!goed.has(x) && r.some(y => y !== x && goed.has(y) && afstand(x.pts.at(-1), y.pts) <= aan)){ goed.add(x); n = true; } }
+        // een zijtak die vlak bij een uitgang (≤ 1 m) begint en op een andere route uitkomt, loopt van de uitgang af: verkeerd om
+        const bijDeur = q => deuren.some(d => Math.hypot(q[0] - d.x, q[1] - d.y) <= aan);
+        // eenmaal uitrekenen wie op wie uitkomt, dan vanaf de routes die bij een doel eindigen terug het net in (ook bij honderden routes snel)
+        const toevoer = new Map(r.map(y => [y, []]));
+        for (const x of r) if (!bijDeur(x.pts[0])) for (const y of r) if (y !== x && afstand(x.pts.at(-1), y.pts) <= aan) toevoer.get(y).push(x);
+        const goed = new Set(r.filter(x => bij(x.pts.at(-1), doelen))), rij = [...goed];
+        while (rij.length) for (const x of toevoer.get(rij.pop())) if (!goed.has(x)){ goed.add(x); rij.push(x); }
         const fout = deuren.length ? r.filter(x => !goed.has(x)) : [];
         const om = fout.filter(x => bij(x.pts[0], deuren)), los = fout.filter(x => !om.includes(x));
         if (om.length) uit.push({ernst: 'fout', deel: i, ids: om.map(x => x.id), omdraaien: true, tekst: `${nm}: ${om.length === 1 ? 'een vluchtroute loopt' : om.length + ' vluchtroutes lopen'} de verkeerde kant op (de pijlen wijzen van de uitgang af).`, wat: 'Draai de richting om: de pijlen moeten naar de uitgang wijzen.'});
