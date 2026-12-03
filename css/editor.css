@@ -422,6 +422,8 @@ a.btn{text-decoration:none;color:inherit}
 #pcKnop .pc-tel{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:#E8DDCD;color:#1f2328;font-size:12px;font-weight:800}
 #pcKnop .pc-tel.fout{background:#C62828;color:#fff}#pcKnop .pc-tel.goed{background:#E2F0E8;color:#0E5A3C}
 .pc-lijst{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.pc-loop{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}.pc-loop h4{margin:0 0 6px;font-size:13px}.pc-loop ul{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px}.pc-loop li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.pc-loop li>span:first-child{min-width:120px}
+.rv-loop{margin:0 0 6px;font-size:13px}
 .pc-lijst li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 12px;border-radius:12px;background:#F6F2EC}
 .pc-lijst li.fout{background:#FDECEC}
 .pc-lijst b{display:block;font-size:14px;line-height:1.35}.pc-lijst small{display:block;color:#5b6168;font-size:13px;line-height:1.4;margin-top:2px}

@@ -31,6 +31,68 @@ const PLANCHECK = (() => {
   }
   const routes = p => (p.routes || []).filter(r => r.pts && r.pts.length >= 2);
 
+  /* ---------- vluchtroute door een muur ----------
+     Een route die een getekende muur kruist waar geen deuropening is (een raam telt als muur). Bij een (nood)uitgang
+     (binnen UIT_M) niet: daar staat vaak alleen het symbool en geen getekende deur. Geeft per route de kruisingen. */
+  const UIT_M = 1.2;
+  function snijpunt(a, b, c, d){
+    const r = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], n = r[0] * q[1] - r[1] * q[0]; if (Math.abs(n) < 1e-9) return null;
+    const w = [c[0] - a[0], c[1] - a[1]], t = (w[0] * q[1] - w[1] * q[0]) / n, u = (w[0] * r[1] - w[1] * r[0]) / n;
+    return t > 1e-6 && t < 1 - 1e-6 && u >= 0 && u <= 1 ? {t, u, x: a[0] + t * r[0], y: a[1] + t * r[1]} : null;
+  }
+  function doorMuren(p){
+    const W = p.walls; if (!W || !Array.isArray(W.segs) || !W.segs.length || typeof nmap !== 'function') return [];   // eslint-disable-line no-undef
+    const N = nmap(W), mpp = mPerPx(p), uit = [], deuren = (p.symbols || []).filter(s => UIT.includes(s.t)), bijUit = q => deuren.some(d => Math.hypot(q.x - d.x, q.y - d.y) * mpp <= UIT_M);   // eslint-disable-line no-undef
+    const muren = W.segs.map(sg => { const A = N.get(sg.a), B = N.get(sg.b); if (!A || !B) return null; const L = Math.hypot(B.x - A.x, B.y - A.y); if (L < 1e-6) return null;
+      // deuropeningen (geen ramen) als stukken langs de muur, met een kleine marge
+      const gaten = (p.openings || []).filter(o => o.seg === sg.id && o.t !== 'raam').map(o => [(o.pos * L - o.w / 2) / L - 0.02 / (L * mpp), (o.pos * L + o.w / 2) / L + 0.02 / (L * mpp)]);
+      return {A: [A.x, A.y], B: [B.x, B.y], gaten, ramen: (p.openings || []).some(o => o.seg === sg.id && o.t === 'raam')}; }).filter(Boolean);
+    for (const r of routes(p)){
+      const hier = [];
+      for (let i = 0; i + 1 < r.pts.length; i++) for (const m of muren){
+        const x = snijpunt(r.pts[i], r.pts[i + 1], m.A, m.B); if (!x) continue;
+        if (m.gaten.some(([g0, g1]) => x.u >= g0 && x.u <= g1) || bijUit(x)) continue;
+        hier.push({x: x.x, y: x.y});
+      }
+      if (hier.length) uit.push({r, waar: hier});
+    }
+    return uit;
+  }
+
+  /* ---------- loopafstand langs de vluchtroutes (zoals een routebeschrijving: hoe ver is het?) ----------
+     Van "U bevindt zich hier" naar het dichtstbijzijnde punt van een route (hooguit 8 m), dan in de looprichting langs de route,
+     bij het eind over op een route die daar aansluit (binnen 1 m), tot een (nood)uitgang of de verzamelplaats (binnen 3 m).
+     De kortste mogelijkheid telt. Geeft {m, doel, naar} (m in meter) of null als je langs de routes nergens uitkomt. */
+  function projectie(q, pts){
+    let best = {d: Infinity, i: 0, t: 0};
+    for (let i = 0; i + 1 < pts.length; i++){ const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], L = dx*dx + dy*dy;
+      const t = L ? Math.max(0, Math.min(1, ((q[0] - a[0])*dx + (q[1] - a[1])*dy) / L)) : 0, d = Math.hypot(q[0] - a[0] - t*dx, q[1] - a[1] - t*dy);
+      if (d < best.d) best = {d, i, t}; }
+    return best;
+  }
+  const restVan = (pts, i, t) => { const a = pts[i], b = pts[i + 1]; let L = Math.hypot(b[0] - a[0], b[1] - a[1]) * (1 - t); for (let k = i + 1; k + 1 < pts.length; k++) L += Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]); return L; };
+  function loopafstand(p, o){
+    const r = routes(p), mpp = mPerPx(p); if (!r.length || !o) return null;
+    const doelen = (p.symbols || []).filter(s => UIT.includes(s.t) || s.t === 'verzamelplaats');
+    const naast = q => { let b = null, bd = 3 / mpp; for (const d of doelen){ const a = Math.hypot(q[0] - d.x, q[1] - d.y); if (a <= bd){ b = d; bd = a; } } return b; };
+    let best = null;
+    // vanaf een punt op route x (segment i, fractie t): kortste weg naar een doel (px), routes niet twee keer
+    const verder = (x, i, t, gehad, diepte) => {
+      const eind = x.pts.at(-1), L = restVan(x.pts, i, t), d = naast(eind);
+      let b = d ? {px: L, doel: d} : null;
+      if (diepte > 40) return b;
+      for (const y of r){ if (gehad.has(y)) continue; const pr = projectie(eind, y.pts); if (pr.d * mpp > 1) continue;
+        const v = verder(y, pr.i, pr.t, new Set([...gehad, y]), diepte + 1); if (v && (!b || L + pr.d + v.px < b.px)) b = {px: L + pr.d + v.px, doel: v.doel}; }
+      return b;
+    };
+    for (const x of r){ const pr = projectie([o.x, o.y], x.pts); if (pr.d * mpp > 8) continue;
+      const v = verder(x, pr.i, pr.t, new Set([x]), 0); if (v && (!best || pr.d + v.px < best.px)) best = {px: pr.d + v.px, doel: v.doel}; }
+    if (!best) return null;
+    const NAMEN = {nooduitgang: 'Nooduitgang', uitgang: 'Uitgang', verzamelplaats: 'Verzamelplaats'};
+    return {m: best.px * mpp, doel: best.doel, naar: NAMEN[best.doel.t] || 'uitgang', geschat: !p.scale};
+  }
+  const meterTekst = m => m < 10 ? m.toFixed(1).replace('.', ',') : String(Math.round(m));
+
   // welke gebouwdelen horen bij wat er wordt afgedrukt (ook als ze nog geen ophanglocatie hebben, en dus geen blad)
   function delenVoor(wat){
     wat = String(wat || '');
@@ -71,6 +133,9 @@ const PLANCHECK = (() => {
         if (om.length) uit.push({ernst: 'fout', deel: i, ids: om.map(x => x.id), omdraaien: true, tekst: `${nm}: ${om.length === 1 ? 'een vluchtroute loopt' : om.length + ' vluchtroutes lopen'} de verkeerde kant op (de pijlen wijzen van de uitgang af).`, wat: 'Draai de richting om: de pijlen moeten naar de uitgang wijzen.'});
         if (los.length) uit.push({ernst: 'let', deel: i, ids: los.map(x => x.id), tekst: `${nm}: ${los.length === 1 ? 'een vluchtroute komt' : los.length + ' vluchtroutes komen'} niet uit bij een (nood)uitgang.`, wat: 'Laat elke route eindigen bij een Nooduitgang, Uitgang of de verzamelplaats, of laat hem aansluiten op een andere vluchtroute.'});
       }
+      const dm = doorMuren(p);
+      if (dm.length) uit.push({ernst: 'let', deel: i, ids: dm.map(x => x.r.id), tekst: `${nm}: ${dm.length === 1 ? 'een vluchtroute loopt' : dm.length + ' vluchtroutes lopen'} door een muur (geen deur getekend).`,
+        wat: 'Laat de route door een deuropening lopen, of zet de deur in de muur (Muren en deuren bewerken › Deur). Een raam telt als muur. Bij een (nood)uitgang telt het niet: daar mag de route door de buitenmuur.'});
       if (!heeft(p, BLUS)) uit.push({ernst: 'let', deel: i, tekst: `${nm}: geen blusmiddel (${UITLEG_BLUS}).`, wat: 'Staan er blusmiddelen? Zet ze op de plattegrond (groep Brand).'});
       if (!heeft(p, MELD)) uit.push({ernst: 'let', deel: i, tekst: `${nm}: geen handmelder of BHV-alarmknop.`, wat: 'Zet de brandmelders of alarmknoppen op de plattegrond.'});
       if (!String(p.rev || '').trim()) uit.push({ernst: 'let', deel: i, tekst: `${nm}: geen revisiedatum.`, wat: 'Vul de revisiedatum in bij het gebouwdeel (rechts in het paneel).'});
@@ -142,6 +207,12 @@ const PLANCHECK = (() => {
     if (!l.length) return '<p class="pc-ok">✓ Alles wat de plancheck kent, staat erop: nooduitgang, vluchtroutes vanaf elke "U bevindt zich hier", blusmiddelen, melders, verzamelplaats, legenda, noordpijl, revisiedatum en leesbare symbolen.</p>';
     return `<ul class="pc-lijst">${l.map((x, i) => `<li class="${x.ernst}"><span class="pc-ic" aria-hidden="true">${x.ernst === 'fout' ? '!' : 'i'}</span><div><b>${esc(x.tekst)}</b><small>${esc(x.wat)}</small></div><span class="pc-kn">${x.voorstel && typeof ROUTEVOORSTEL !== 'undefined' ? `<button class="btn" type="button" data-pcr="${i}">Route voorstellen</button>` : ''}${x.omdraaien && !(typeof VIEWMODE !== 'undefined' && VIEWMODE) ? `<button class="btn" type="button" data-pco="${i}">Richting omdraaien</button>` : ''}${x.blad ? `<button class="btn" type="button" data-pcb="${i}">Indeling</button>` : x.deel >= 0 ? `<button class="btn" type="button" data-pc="${i}">Laat zien</button>` : ''}</span></li>`).join('')}</ul>`;
   }
+  // per afgedrukte ophanglocatie: hoe ver is het lopen, langs de vluchtroutes, tot de uitgang? (informatie, geen punt)
+  function loopHTML(){
+    const rij = []; for (const [p, o] of lijstNu()){ if (!o) continue; const a = loopafstand(p, o); if (a) rij.push([o.name || 'Ophanglocatie', a]); }
+    if (!rij.length) return '';
+    return `<div class="pc-loop"><h4>Loopafstand langs de vluchtroute</h4><ul>${rij.map(([n, a]) => `<li><span>${esc(n)}</span><b>${meterTekst(a.m)} m</b> <span class="muted">tot ${esc(a.naar)}${a.geschat ? ' (geschat: schaal niet ingesteld)' : ''}</span></li>`).join('')}</ul></div>`;
+  }
   // venster met de punten; bij afdrukken met de keuze "Toch afdrukken"
   function venster(afdrukken){
     return new Promise(res => {
@@ -151,6 +222,7 @@ const PLANCHECK = (() => {
       d.innerHTML = `<form method="dialog"><div class="dlg-h">Plancheck <button class="btn icon x" type="button" data-x aria-label="Sluiten">✕</button></div><div class="dlg-b">
         <p class="muted" style="margin:0 0 10px">Wat een ontruimingsplattegrond volgens NEN-ISO 23601 nodig heeft, voor de ${l.length ? 'bladen die je nu afdrukt' : 'bladen in dit voorbeeld'}.${afdrukken && l.length ? ` <b>${f ? f + (f === 1 ? ' punt ontbreekt.' : ' punten ontbreken.') : 'Er zijn aandachtspunten.'}</b>` : ''}</p>
         ${lijstHTML(l)}
+        ${loopHTML()}
         <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">${afdrukken ? '<button class="btn" type="button" data-x>Terug</button><button class="btn primary" type="button" data-toch>Toch afdrukken</button>' : '<button class="btn primary" type="button" data-x>Sluiten</button>'}</div></div></form>`;
       const klaar = v => { d.oncancel = null; if (d.open) d.close(); res(v); };
       d.querySelectorAll('[data-x]').forEach(x => x.onclick = () => klaar(false));
@@ -197,5 +269,5 @@ const PLANCHECK = (() => {
     // de knop bijwerken als het afdrukvoorbeeld opnieuw wordt getekend
     const pv = $('#pvPages'); if (pv) new MutationObserver(() => { clearTimeout(init.t); init.t = setTimeout(knop, 60); }).observe(pv, {childList: true});
   })();
-  return {punten: (l, d) => l ? punten(l, d) : nu(), venster, knop, magAfdrukken};
+  return {punten: (l, d) => l ? punten(l, d) : nu(), venster, knop, magAfdrukken, loopafstand, doorMuren, meterTekst};
 })();
