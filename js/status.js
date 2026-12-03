@@ -25,7 +25,9 @@ const STATUS = (() => {
       let geladen = null; try { geladen = JSON.parse(window.PLAN_OPSLAG || document.getElementById('plan-data').textContent); } catch(e){}
       if (geladen && geladen.settings){ geladen.settings.revisie = JSON.parse(JSON.stringify(r0)); if (Revisie.controleer(geladen, window.PLAN_NAAM)){ S().revisie = geladen.settings.revisie; bijPiek(); return; } }
     }
-    try { const T = S(); if (!T.texts && typeof DEFAULT_TEXTS !== 'undefined') T.texts = JSON.parse(JSON.stringify(DEFAULT_TEXTS)); if (typeof BLAD !== 'undefined'){ BLAD.sjabloon(false); BLAD.sjabloon(true); } } catch(e){}   // eslint-disable-line no-undef
+    try { const T = S(); if (!T.texts && typeof DEFAULT_TEXTS !== 'undefined') T.texts = JSON.parse(JSON.stringify(DEFAULT_TEXTS)); if (typeof BLAD !== 'undefined'){ BLAD.sjabloon(false); BLAD.sjabloon(true);
+      // vastgesteld op het startscherm (daar kan de legenda niet worden gemeten): hier, bij het openen, vastleggen wat al zo werd afgedrukt
+      const r1 = T.revisie; if (r1 && r1.status === 'vastgesteld' && r1.pas >= 1 && BLAD.legendaVastleggen && !BLAD.legendaVastgelegd()) BLAD.legendaVastleggen(); } } catch(e){}   // eslint-disable-line no-undef
     // (en de afgedrukte bedrijfsnaam vastleggen als die nog niet bij de vaststelling stond; bewaard bij de volgende keer bewaren)
     const r = S().revisie; if (r && typeof r === 'object' && r.status === 'vastgesteld'){ r.hash = Revisie.hash(DATA); if (r.inhoud) r.inhoud = Revisie.inhoud(DATA); if (typeof r.bedrijf !== 'string' && Revisie.drukNaam(DATA)) r.bedrijf = Revisie.drukNaam(DATA); }
     bijPiek();
@@ -87,7 +89,14 @@ const STATUS = (() => {
     // wat er sinds de vorige vaststelling veranderde (wijzigingen.js), met "Op de kaart"
     try { const w = $('#seWijz'); w.innerHTML = typeof WIJZIGINGEN !== 'undefined' ? WIJZIGINGEN.html() : '';   // eslint-disable-line no-undef
       const k = $('#wzKaart'); if (k) k.onclick = () => { d.close(); WIJZIGINGEN.toon(); }; } catch(e){}   // eslint-disable-line no-undef
-    bij(); d.showModal(); d.querySelector('input[name=seStatus]:checked').focus();
+    bij(); d.showModal(); passendOpScherm(d); d.querySelector('input[name=seStatus]:checked').focus();   // focus schuift het beeld naar het venster
+  }
+  // op een smal scherm (telefoon) kan de tekentafel breder zijn dan wat je ziet: het venster dan in het zichtbare deel, en scrollbaar
+  function passendOpScherm(d){
+    const vv = window.visualViewport, w = vv ? vv.width : innerWidth, h = vv ? vv.height : innerHeight;
+    if (w >= 520){ d.style.position = ''; d.style.left = ''; d.style.top = ''; d.style.margin = ''; d.style.width = ''; d.style.maxHeight = ''; return; }
+    // links bovenin de pagina (niet in het midden van een tekentafel die breder is dan het scherm), op schermbreedte
+    Object.assign(d.style, {position: 'fixed', margin: '0', left: '8px', top: '8px', width: (w - 16) + 'px', maxWidth: (w - 16) + 'px', maxHeight: (h - 16) + 'px', overflow: 'auto'});
   }
   const melding = t => { try { NAV.toast(t, {sluit: true, ms: 9000}); } catch(e){ try { flash(t); } catch(x){} } };
   // de voettekst op het blad volgt de status

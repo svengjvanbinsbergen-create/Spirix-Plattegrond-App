@@ -442,3 +442,6 @@ a.btn{text-decoration:none;color:inherit}
 .wz-l{margin:6px 0 0;padding-left:18px;max-height:220px;overflow:auto}
 .wz-l ul{margin:2px 0 4px;padding-left:16px}
 .wz-balk{border-left-color:#d97706}
+.rv-balk .rv-vm{font-size:13px;color:var(--warn)}
+.rv-balk.rv-smal{position:fixed;transform:none;flex-direction:column;align-items:stretch;max-height:45vh;overflow:auto;z-index:40}
+.rv-balk.rv-smal .rv-kn{justify-content:flex-end}

@@ -7,6 +7,13 @@
 /* global DATA, P, cur:writable, sel:writable, render, renderCanvas:writable, renderTabs, Revisie, ICONS, SZ, RW, esc */
 const WIJZIGINGEN = (() => {
   const $ = s => document.querySelector(s);
+  // smal werkvlak (telefoon): de balk vast onderin het zichtbare deel van het scherm, over de volle breedte
+  function plaats(b){
+    const st = document.getElementById('stage'), vv = window.visualViewport, smal = !st || st.getBoundingClientRect().width < 420;
+    if (!smal){ b.classList.remove('rv-smal'); Object.assign(b.style, {left: '', width: '', top: '', bottom: ''}); return; }
+    b.classList.add('rv-smal'); const w = vv ? vv.width : innerWidth;
+    Object.assign(b.style, {left: ((vv ? vv.offsetLeft : 0) + 8) + 'px', width: (w - 16) + 'px', top: 'auto', bottom: Math.max(8, innerHeight - (vv ? vv.offsetTop + vv.height : innerHeight) + 8) + 'px'});
+  }
   const KLEUR = '#d97706';
   let aan = false;
 
@@ -22,7 +29,7 @@ const WIJZIGINGEN = (() => {
     const S = DATA.settings, r = Revisie.van(S), l = lijst();
     if (!l){ return r.laatste ? `<div class="wz"><b>Wat is er veranderd?</b><p class="muted">Niet bekend: versie ${esc(r.laatste)} is vastgesteld vóór deze functie. Vanaf de volgende vaststelling zie je hier wat er sindsdien veranderde.</p></div>` : ''; }
     if (r.status === 'vastgesteld' && l.leeg) return '';
-    if (l.leeg) return `<div class="wz"><b>Sinds versie ${esc(l.versie)}</b><p class="muted">Niets veranderd aan wat er op de bladen komt.</p></div>`;
+    if (l.leeg) return `<div class="wz"><b>Sinds versie ${esc(l.versie)}</b><p class="muted">Geen wijziging gevonden die hier apart wordt genoemd. Het plan is concept omdat er toch iets aan de inhoud veranderde; loop het na voordat je opnieuw vaststelt.</p></div>`;
     const n = l.delen.reduce((n, d) => n + d.regels.length, 0) + l.algemeen.length;
     return `<div class="wz"><div class="wz-h"><b>Sinds versie ${esc(l.versie)} veranderd</b>${l.delen.some(d => d.i >= 0 && (d.ids.length || d.weg.length)) ? '<button class="btn" type="button" id="wzKaart">Op de kaart</button>' : ''}</div>
       <ul class="wz-l">${l.delen.map(d => `<li><b>${esc(d.naam)}</b><ul>${d.regels.map(x => `<li>${esc(x)}</li>`).join('')}</ul></li>`).join('')}${l.algemeen.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
@@ -57,6 +64,7 @@ const WIJZIGINGEN = (() => {
       <span class="rv-kn"><button class="btn primary" type="button" data-wz="klaar">Klaar</button></span>`;
     b.querySelector('[data-wz=klaar]').onclick = uit;
     b.querySelectorAll('[data-wzi]').forEach(a => a.onclick = ev => { ev.preventDefault(); naar(+a.dataset.wzi); });
+    plaats(b);
   }
   function naar(i){ const t = document.querySelector(`#tabs .tab[data-i="${i}"]`); if (t) t.click(); else { cur = i; sel = []; try { renderTabs(); } catch(e){} render(); } balk(); }
   function toon(){

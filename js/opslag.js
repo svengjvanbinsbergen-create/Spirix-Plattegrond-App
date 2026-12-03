@@ -230,7 +230,7 @@ const Revisie = {
      Genoeg om bij opnieuw vaststellen te zeggen wat er sinds de vorige vaststelling veranderde, per gebouwdeel: welke symbolen,
      routes en ophanglocaties erbij kwamen, weg zijn of verschoven, en of muren, de rest van de tekening, teksten of indeling anders zijn. */
   inhoud(data){
-    const h = v => { const c = Revisie._canon(v); return c === undefined ? '' : Revisie._cyrb(JSON.stringify(c)); }, r = n => Math.round(+n || 0);
+    const h = v => { const c = Revisie._canon(v); return c === undefined ? '' : Revisie._cyrb(JSON.stringify(c)); }, r = n => +n || 0;   // niet afronden: elke verschuiving die de vingerafdruk ziet, telt hier ook
     const zonder = (o, ks) => { const c = Object.assign({}, o); for (const k of ks) delete c[k]; return c; };
     const S = data.settings || {};
     return {v: 1, delen: (data.parts || []).map(p => {
@@ -241,7 +241,7 @@ const Revisie = {
         loc: Object.fromEntries((p.locations || []).map(x => [x.id, [x.name || '', r(x.x), r(x.y), h(x)]])),
         muren: h([p.walls, p.openings, p.objects]),
         rest: h(zonder(c, ['id', 'name', 'rev', 'symbols', 'routes', 'locations', 'walls', 'openings', 'objects', 'checked']))};
-    }), teksten: h(S.texts), blad: h(S.blad), instellingen: h(zonder(S, ['texts', 'blad', 'revisie', 'vastgesteld']))};
+    }), teksten: h(S.texts), blad: h(S.blad), instellingen: h(zonder(S, ['texts', 'blad', 'revisie', 'vastgesteld'])), door: String(S.vastgesteld || '')};
   },
   /* Wat is er veranderd sinds de vorige vaststelling? oud = revisie.inhoud. naamVan(type) geeft de naam van een symbool.
      -> {delen: [{i, naam, regels, ids (nieuw of aangepast), weg: [{t, x, y}]}], algemeen: [regels]} (leeg = niets veranderd) */
@@ -280,6 +280,7 @@ const Revisie = {
     // leeg bij vaststellen = nog de standaard (de tekentafel vult teksten en indeling pas bij het openen in): niet als wijziging tellen
     if (oud.teksten && oud.teksten !== nu.teksten) uit.algemeen.push('Instructieteksten gewijzigd.');
     if (oud.blad && oud.blad !== nu.blad) uit.algemeen.push('Indeling van het blad gewijzigd.');
+    if (oud.door !== undefined && oud.door !== nu.door) uit.algemeen.push(`Vastgesteld door: "${oud.door}" → "${nu.door}".`);
     if (oud.instellingen !== nu.instellingen) uit.algemeen.push('Instellingen gewijzigd (bijv. bedrijfsnaam, adres, symboolgrootte, tweetalig).');
     return uit;
   },

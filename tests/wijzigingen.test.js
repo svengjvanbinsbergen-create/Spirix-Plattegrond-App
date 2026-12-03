@@ -86,7 +86,28 @@ async function open(ctx, basis, id, fouten){
     await e.click('#statusKnop'); await e.waitForTimeout(100);
     ok(await e.evaluate(() => document.getElementById('seWijz').innerText.trim() === ''), 'vastgesteld en niets veranderd: geen lijst');
     await e.evaluate(() => document.getElementById('dlgStatusEd').close());
+
+    console.log('== kleine verschuiving');
+    await e.evaluate(() => { pushUndo(); DATA.parts[0].symbols.find(s => s.id === 'bd1').x += 0.4; markDirty(); render(); }); await e.waitForTimeout(150);
+    const kl = await e.evaluate(() => ({ st: Revisie.van(DATA.settings).status, l: WIJZIGINGEN.lijst() }));
+    ok(kl.st === 'concept' && !kl.l.leeg && /Symbool verplaatst: Brandblusser/.test(JSON.stringify(kl.l.delen)), 'een verschuiving van 0,4 eenheid: concept én "verplaatst" in de lijst', kl);
+    await e.evaluate(() => { document.activeElement.blur(); }); await e.keyboard.press('Control+z'); await e.waitForTimeout(150);
     await e.close();
+
+    console.log('== op een telefoon (390 px)');
+    const mctx = await br.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await zaai(mctx, srv.basis); e = await open(mctx, srv.basis, 'wijzig', pfout);
+    await e.evaluate(() => { pushUndo(); DATA.parts[0].symbols.push({ id: 'n9', t: 'aed', x: 900, y: 700 }); markDirty(); render(); }); await e.waitForTimeout(150);
+    await e.evaluate(() => document.getElementById('statusKnop').click()); await e.waitForTimeout(200);
+    const dl = await e.evaluate(() => { const d = document.getElementById('dlgStatusEd').getBoundingClientRect(), vv = visualViewport; return { l: d.left - vv.offsetLeft, r: d.right - vv.offsetLeft, w: vv.width }; });
+    ok(dl.l >= 0 && dl.r <= dl.w, 'statusvenster valt binnen het zichtbare scherm', dl);
+    let klik = 'ok'; try { await e.click('#wzKaart', { timeout: 3000 }); } catch(x){ klik = 'niet klikbaar'; }
+    await e.waitForTimeout(250);
+    const bk = await e.evaluate(() => { const b = document.getElementById('wzBalk'); if (!b) return null; const r = b.getBoundingClientRect(), vv = visualViewport; return { w: Math.round(r.width), l: Math.round(r.left - vv.offsetLeft), r: Math.round(r.right - vv.offsetLeft), vw: vv.width }; });
+    ok(klik === 'ok' && bk && bk.w >= 300 && bk.l >= 0 && bk.r <= bk.vw, '"Op de kaart" klikbaar, balk over de breedte van het scherm', { klik, bk });
+    if (shots) await e.screenshot({ path: path.join(shots, 'wijzigingen-kaart-390x844.png') });
+    await e.close(); await mctx.close();
+    e = null;
 
     console.log('== vastgesteld vóór deze functie');
     e = await open(ctx, srv.basis, 'oud', pfout);
