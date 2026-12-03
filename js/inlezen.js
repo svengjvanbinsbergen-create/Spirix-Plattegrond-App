@@ -206,7 +206,8 @@ const Inlezen = (() => {
       } else { W.fout = 'Dit bestandstype ken ik niet. Kies een foto (JPG, PNG), een PDF of een DXF.'; }
     } catch(e){ console.warn(e); W.fout = naam.endsWith('.heic') ? 'Deze foto (HEIC) kan je browser niet openen. Kies op je iPhone bij het delen "Meest compatibel", of maak een schermafbeelding.' : 'Het bestand kon niet worden gelezen: ' + (e.message || e); }
     bezig(false);
-    if (W.bron){ resetHoeken(); W.bestandNaam = file.name; if (W.soort === 'beeld') zoekPapier(); }
+    W.kwaliteit = null;
+    if (W.bron){ resetHoeken(); W.bestandNaam = file.name; if (W.soort === 'beeld'){ zoekPapier(); try { W.kwaliteit = fotoKwaliteit(W.bron); } catch(e){ console.warn(e); } } }
     paneel(); teken();
   }
   function leeg(bm, dm){
@@ -215,6 +216,24 @@ const Inlezen = (() => {
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     W.bron = c; W.mPerPx = 1/f; W.soort = 'leeg'; W.fout = ''; resetHoeken();
   }
+  /* een foto: te donker of onscherp? Gemeten op een verkleinde grijze versie: helderheid (gemiddelde en de lichtste delen, het papier)
+     en scherpte (hoe steil de randen van de lijnen zijn: de sterkste 1% van de Laplace-waarden, gedeeld door het contrast). Alleen een
+     waarschuwing met tips; doorgaan mag altijd. -> {donker, onscherp, licht, scherpte} */
+  function fotoKwaliteit(bron){
+    const f = Math.min(1, 800 / Math.max(bron.width, bron.height)), w = Math.max(8, Math.round(bron.width * f)), h = Math.max(8, Math.round(bron.height * f));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const ctx = c.getContext('2d', {willReadFrequently: true});
+    ctx.drawImage(bron, 0, 0, w, h); const d = ctx.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+    const hist = new Uint32Array(256); let som = 0; for (const v of g){ hist[Math.min(255, v | 0)]++; som += v; }
+    const pct = q => { let n = 0; const doel = q * g.length; for (let i = 0; i < 256; i++){ n += hist[i]; if (n >= doel) return i; } return 255; };
+    const p5 = pct(0.05), p95 = pct(0.95), contrast = Math.max(1, p95 - p5);
+    const lap = []; for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++){ const i = y * w + x; lap.push(Math.abs(4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w])); }
+    lap.sort((a, b) => b - a); const top = lap.slice(0, Math.max(1, Math.round(lap.length * 0.01)));
+    const scherpte = top.reduce((a, b) => a + b, 0) / top.length / contrast;
+    const licht = som / g.length;
+    return {licht: Math.round(licht), papier: p95, scherpte: Math.round(scherpte * 100) / 100, donker: p95 < 120 || (licht < 80 && p95 < 160), onscherp: contrast > 25 && scherpte < KWAL_SCHERP};
+  }
+  const KWAL_SCHERP = 0.45;   // geijkt: scherp ±1,3; licht zacht (0,5 px) ±0,65 nog goed; 1 px wazig ±0,36 en meer: waarschuwen
   // een foto: de hoeken van het papier alvast zoeken (zoals CamScanner); lukt dat niet, dan de hoeken van het beeld
   function zoekPapier(){ W.gevonden = false; try { const h = Herkennen.papier(W.bron); if (h && bol(h)){ W.hoeken = h; W.gevonden = true; } } catch(e){ console.warn(e); } }
   function resetHoeken(){ const b = W.bron; W.hoeken = [[0, 0], [b.width, 0], [b.width, b.height], [0, b.height]]; }
@@ -239,6 +258,9 @@ const Inlezen = (() => {
         <p class="s">Werkt met een foto van de plattegrond aan de muur, een scan (JPG, PNG, PDF) of een tekening van de architect (PDF of DXF). Een DXF levert meteen de juiste maten.</p>
         ${W.fout ? `<p class="melding fout">${esc(W.fout)}</p>` : ''}
         ${W.bron ? `<p class="melding goed">✓ ${esc(W.bestandNaam || (W.soort === 'leeg' ? 'Lege plattegrond' : 'Geladen'))}${W.soort === 'dxf' ? ` · ${W.dxfInfo.lijnen} lijnen${W.dxfInfo.eenheidBekend ? ', maat uit de tekening' : ', maat geschat'}` : ''}</p>` : ''}
+        ${W.kwaliteit && (W.kwaliteit.donker || W.kwaliteit.onscherp) ? `<div class="melding let" role="status"><b>⚠ ${W.kwaliteit.donker && W.kwaliteit.onscherp ? 'De foto is donker en onscherp' : W.kwaliteit.donker ? 'De foto is erg donker' : 'De foto lijkt onscherp'}.</b> Lijnen en tekst komen dan slecht over. Maak hem liever opnieuw:
+          <ul>${W.kwaliteit.donker ? '<li>meer licht: lamp aan of bij het raam; geen flits (die geeft een vlek op het glas of papier)</li>' : ''}${W.kwaliteit.onscherp ? '<li>houd de telefoon stil (ellebogen tegen je lichaam) en tik op de plattegrond om scherp te stellen</li>' : ''}<li>recht ervoor, zodat de hele plattegrond in beeld is</li></ul>
+          <span class="s">Doorgaan met deze foto kan ook.</span></div>` : ''}
         ${W.pdf && W.pdf.numPages > 1 ? `<label class="veld"><span>Pagina van de PDF</span><select id="iPagina">${Array.from({length: W.pdf.numPages}, (_, k) => `<option value="${k+1}" ${k+1 === W.pdfNr ? 'selected' : ''}>Pagina ${k+1}</option>`).join('')}</select></label>` : ''}
         <details class="leegblok"${W.soort === 'leeg' ? ' open' : ''}><summary>Geen plattegrond? Begin leeg</summary>
           <div class="rij"><label class="veld"><span>Breedte (m)</span><input id="iBm" type="number" min="2" max="2000" value="40"></label><label class="veld"><span>Diepte (m)</span><input id="iDm" type="number" min="2" max="2000" value="25"></label></div>
@@ -404,5 +426,5 @@ const Inlezen = (() => {
   function init(){ bindCanvas(); $('#wVerder').onclick = verder; $('#wTerug').onclick = terug; }
   // voor de tests: wat er nu staat (alleen lezen)
   const toestand = () => W && JSON.parse(JSON.stringify({stap: W.stap, hoeken: W.hoeken, schaalPts: W.schaalPts, loep: W.loep, loepScherm: W.loepScherm, actief: W.actief, fout: W.fout, T}));
-  return {open, init, toestand};
+  return {open, init, toestand, fotoKwaliteit};
 })();
