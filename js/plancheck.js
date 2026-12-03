@@ -56,7 +56,7 @@ const PLANCHECK = (() => {
     const N = nmap(W), mpp = mPerPx(p), marge = DEUR_M / mpp;   // eslint-disable-line no-undef
     const muren = W.segs.map(sg => { const A = N.get(sg.a), B = N.get(sg.b); if (!A || !B) return null; const L = Math.hypot(B.x - A.x, B.y - A.y); if (L < 1e-6) return null;
       const gaten = (p.openings || []).filter(o => o.seg === sg.id && o.t !== 'raam').map(o => [(o.pos * L - o.w / 2 - marge) / L, (o.pos * L + o.w / 2 + marge) / L]);
-      return {id: sg.id, a: sg.a, b: sg.b, A: [A.x, A.y], B: [B.x, B.y], L, gaten}; }).filter(Boolean);
+      return {id: sg.id, a: sg.a, b: sg.b, A: [A.x, A.y], B: [B.x, B.y], L, t: sg.t || 12, gaten}; }).filter(Boolean);
     const perKnoop = new Map(); for (const m of muren) for (const k of [m.a, m.b]){ if (!perKnoop.has(k)) perKnoop.set(k, []); perKnoop.get(k).push(m); }
     // een deur(marge) die voorbij een knooppunt uitsteekt, loopt door op de muur in het verlengde (binnen 5°)
     const richting = (m, k) => { const [P0, P1] = m.a === k ? [m.A, m.B] : [m.B, m.A]; return [(P1[0] - P0[0]) / m.L, (P1[1] - P0[1]) / m.L]; };
@@ -86,15 +86,36 @@ const PLANCHECK = (() => {
     }
     return uit;
   }
+  // ligt q buiten het gebouw, gezien vanaf muur m? (een straal van q af, loodrecht van de muur weg, raakt geen andere muur)
+  function buiten(M, q, m){
+    const ks = kantVan(q, m.A, m.B); if (!ks) return false;
+    const nx = -(m.B[1] - m.A[1]) / m.L * Math.sign(ks), ny = (m.B[0] - m.A[0]) / m.L * Math.sign(ks), ver = 1e6, eind = [q[0] + nx * ver, q[1] + ny * ver];
+    // hangt het symbool op een andere muur (de buitenmuur), dan is m een muur binnen
+    if (M.muren.some(w => w !== m && lijnAfstand(q, w.A, w.B) * M.mpp <= w.t / 2 * M.mpp + OPMUUR_M)) return false;
+    return !M.muren.some(w => w !== m && snijpunt(q, eind, w.A, w.B));
+  }
   // mag deze kruising (van stuk a-b door muur m in punt k) omdat er een uitgang is?
   function bijUitgang(M, a, k){
     const m = k.m;
     return M.uitgangen.some(u => {
       if (lijnAfstand(u.q, m.A, m.B) * M.mpp > UITMUUR_M || Math.hypot(k.x - u.q[0], k.y - u.q[1]) * M.mpp > UITKRUIS_M) return false;
-      // het symbool hangt op de muur, of aan de kant waar de route vandaan komt (de route gaat van het symbool af naar buiten)
+      // het symbool hangt op de muur (binnen de halve muurdikte + OPMUUR_M), aan de kant waar de route vandaan komt (de route gaat
+      // van het symbool af naar buiten), of buiten het gebouw (de route gaat door de buitenmuur naar het symbool toe). Een symbool
+      // achter een tussenmuur, nog binnen, telt niet: dan loopt de route door de tussenmuur.
       const ks = kantVan(u.q, m.A, m.B), ka = kantVan(a, m.A, m.B);
-      return Math.abs(ks) / m.L * M.mpp <= OPMUUR_M || Math.sign(ks) === Math.sign(ka);
+      return Math.abs(ks) / m.L * M.mpp <= m.t / 2 * M.mpp + OPMUUR_M || Math.sign(ks) === Math.sign(ka) || buiten(M, u.q, m);
     });
+  }
+  // een knikpunt van de route precies op de hartlijn van een muur: een kruising als de punten ervoor en erna aan weerskanten liggen
+  function hoekKruisingen(M, v, w, z){
+    const uit = [];
+    for (const m of M.muren){
+      const kv = kantVan(w, m.A, m.B); if (Math.abs(kv) / m.L > 1e-6) continue;
+      const dx = m.B[0] - m.A[0], dy = m.B[1] - m.A[1], u = ((w[0] - m.A[0]) * dx + (w[1] - m.A[1]) * dy) / (m.L * m.L);
+      if (u <= EPS || u >= 1 - EPS || inDeur(m, u)) continue;
+      if (Math.sign(kantVan(v, m.A, m.B)) * Math.sign(kantVan(z, m.A, m.B)) < 0) uit.push({x: w[0], y: w[1], m});
+    }
+    return uit;
   }
   function doorMuren(p){
     const M = murenVan(p); if (!M) return [];
@@ -102,6 +123,7 @@ const PLANCHECK = (() => {
     for (const r of routes(p)){
       const hier = [];
       for (let i = 0; i + 1 < r.pts.length; i++) for (const k of kruisingen(M, r.pts[i], r.pts[i + 1])) if (!bijUitgang(M, r.pts[i], k)) hier.push({x: k.x, y: k.y});
+      for (let i = 1; i + 1 < r.pts.length; i++) for (const k of hoekKruisingen(M, r.pts[i - 1], r.pts[i], r.pts[i + 1])) if (!bijUitgang(M, r.pts[i - 1], k)) hier.push({x: k.x, y: k.y});
       if (hier.length) uit.push({r, waar: hier});
     }
     return uit;

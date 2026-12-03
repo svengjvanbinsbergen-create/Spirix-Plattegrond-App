@@ -171,6 +171,12 @@ const metRoutes = (pg, routes) => pg.evaluate(rs => { const p = DATA.parts[0], o
         'tussenmuur 1,2 m vóór de uitgang': [true, d => { W(d, 'w', [1440, 100], [1440, 900]); }],
         'twee muren door een knooppunt, geen deur': [true, d => { d.walls.nodes.push({ id: 'p', x: 800, y: 100 }, { id: 'q', x: 800, y: 500 }, { id: 'r', x: 800, y: 900 }); Wn(d, 'w', 'p', 'q'); Wn(d, 'v', 'q', 'r'); }],
         'muur tussen deur en raam (56 cm naast de deur)': [true, d => { W(d, 'w', [800, 100], [800, 900]); d.openings.push({ id: 'o', seg: 'w', t: 'deur', pos: (450 - 100) / 800, w: 45 }, { id: 'r', seg: 'w', t: 'raam', pos: (540 - 100) / 800, w: 60 }); }],
+        'routeknik precies op de lijn van een tussenmuur, verder aan de andere kant': [true, d => { W(d, 'w', [800, 100], [800, 900]); d.routes = [{ id: 'm', pts: [[420, 500], [800, 500], [1480, 500]] }]; }],
+        'routeknik precies op een schuine muur, verder aan de andere kant': [true, d => { W(d, 'w', [600, 100], [1000, 900]); d.routes = [{ id: 'm', pts: [[420, 500], [800, 500], [1480, 520]] }]; }],
+        'routeknik raakt de muur en gaat terug aan dezelfde kant': [false, d => { W(d, 'w', [800, 100], [800, 900]); d.routes = [{ id: 'm', pts: [[420, 500], [800, 400], [420, 300]] }]; }],
+        'uitgangssymbool 0,3 m buiten de buitenmuur': [false, d => { sym(d, 1515, 500); d.routes = [{ id: 'm', pts: [[420, 500], [1515, 500]] }]; }],
+        'uitgangssymbool 1 m buiten de buitenmuur, route eindigt erop': [false, d => { sym(d, 1550, 500); d.routes = [{ id: 'm', pts: [[420, 500], [1550, 500]] }]; }],
+        'uitgangssymbool buiten, route 2 m verder door de buitenmuur': [true, d => { sym(d, 1550, 500); d.routes = [{ id: 'm', pts: [[420, 600], [1520, 600], [1550, 500]] }]; }],
         'door de buitenmuur 5 m van het uitgangssymbool': [true, d => { d.routes = [{ id: 'm', pts: [[420, 250], [1480, 250]] }, { id: 'n', pts: [[1480, 250], [1600, 250], [1650, 950]] }]; }],
       };
       return Object.entries(C).map(([n, [verwacht, f]]) => { const d = base(); f(d); return [n, verwacht, PLANCHECK.doorMuren(d).length > 0]; });
