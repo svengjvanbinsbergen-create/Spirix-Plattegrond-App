@@ -47,7 +47,7 @@ const PLANCHECK = (() => {
       const i = DATA.parts.indexOf(p), nm = p.name || 'Gebouwdeel', r = routes(p), mpp = mPerPx(p);
       if (!(p.locations || []).length) uit.push({ernst: 'fout', deel: i, tekst: `${nm}: geen ophanglocatie ("U bevindt zich hier").`, wat: 'Elke ontruimingsplattegrond hangt ergens: zet met Ophanglocatie de plek waar hij hangt. Zonder ophanglocatie wordt er voor dit gebouwdeel geen blad afgedrukt.'});
       if (!heeft(p, UIT)) uit.push({ernst: 'fout', deel: i, tekst: `${nm}: geen nooduitgang op de plattegrond.`, wat: 'Zet bij elke uitgang het symbool Nooduitgang (groep Vluchten).'});
-      if (!r.length) uit.push({ernst: 'fout', deel: i, tekst: `${nm}: geen vluchtroute getekend.`, wat: 'Teken met Vluchtroute (R) de route in de looprichting naar de uitgang.'});
+      if (!r.length) uit.push({ernst: 'fout', deel: i, voorstel: (p.locations || [])[0] && p.locations[0].id, tekst: `${nm}: geen vluchtroute getekend.`, wat: 'Teken met Vluchtroute (R) de route in de looprichting naar de uitgang.'});
       else {
         // het routenet als geheel: een route is goed als je, de pijlen volgend, bij een uitgang of verzamelplaats komt,
         // of uitkomt op een andere route die dat doet (een zijtak). Verkeerd om: loopt dood én begint bij een uitgang.
@@ -75,7 +75,7 @@ const PLANCHECK = (() => {
     for (const [p, o] of lijst){
       if (!o) continue; const r = routes(p); if (!r.length) continue;
       const d = Math.min(...r.map(x => afstand([o.x, o.y], x.pts))) * mPerPx(p);
-      if (d > 8) uit.push({ernst: 'let', deel: DATA.parts.indexOf(p), loc: o.id, tekst: `"${o.name}": de dichtstbijzijnde vluchtroute ligt ${Math.round(d)} m van "U bevindt zich hier".`, wat: 'Wie voor de plattegrond staat, moet zien hoe hij vanaf daar naar buiten komt: laat een route bij de ophanglocatie beginnen.'});
+      if (d > 8) uit.push({ernst: 'let', deel: DATA.parts.indexOf(p), loc: o.id, voorstel: o.id, tekst: `"${o.name}": de dichtstbijzijnde vluchtroute ligt ${Math.round(d)} m van "U bevindt zich hier".`, wat: 'Wie voor de plattegrond staat, moet zien hoe hij vanaf daar naar buiten komt: laat een route bij de ophanglocatie beginnen.'});
     }
     if (delen.length && !alleDelen.some(p => heeft(p, ['verzamelplaats']))) uit.push({ernst: 'let', deel: DATA.parts.indexOf(delen[0]), tekst: 'Geen verzamelplaats in het project.', wat: 'Zet de verzamelplaats op de plattegrond (groep Vluchten), ook als die buiten ligt.'});
     // het blad zelf: legenda, noordpijl, en tekst die niet past (valt weg op de afdruk)
@@ -136,7 +136,7 @@ const PLANCHECK = (() => {
   }
   function lijstHTML(l){
     if (!l.length) return '<p class="pc-ok">✓ Alles wat de plancheck kent, staat erop: nooduitgang, vluchtroutes vanaf elke "U bevindt zich hier", blusmiddelen, melders, verzamelplaats, legenda, noordpijl, revisiedatum en leesbare symbolen.</p>';
-    return `<ul class="pc-lijst">${l.map((x, i) => `<li class="${x.ernst}"><span class="pc-ic" aria-hidden="true">${x.ernst === 'fout' ? '!' : 'i'}</span><div><b>${esc(x.tekst)}</b><small>${esc(x.wat)}</small></div><span class="pc-kn">${x.omdraaien ? `<button class="btn" type="button" data-pco="${i}">Richting omdraaien</button>` : ''}${x.blad ? `<button class="btn" type="button" data-pcb="${i}">Indeling</button>` : x.deel >= 0 ? `<button class="btn" type="button" data-pc="${i}">Laat zien</button>` : ''}</span></li>`).join('')}</ul>`;
+    return `<ul class="pc-lijst">${l.map((x, i) => `<li class="${x.ernst}"><span class="pc-ic" aria-hidden="true">${x.ernst === 'fout' ? '!' : 'i'}</span><div><b>${esc(x.tekst)}</b><small>${esc(x.wat)}</small></div><span class="pc-kn">${x.voorstel && typeof ROUTEVOORSTEL !== 'undefined' ? `<button class="btn" type="button" data-pcr="${i}">Route voorstellen</button>` : ''}${x.omdraaien ? `<button class="btn" type="button" data-pco="${i}">Richting omdraaien</button>` : ''}${x.blad ? `<button class="btn" type="button" data-pcb="${i}">Indeling</button>` : x.deel >= 0 ? `<button class="btn" type="button" data-pc="${i}">Laat zien</button>` : ''}</span></li>`).join('')}</ul>`;
   }
   // venster met de punten; bij afdrukken met de keuze "Toch afdrukken"
   function venster(afdrukken){
@@ -158,6 +158,8 @@ const PLANCHECK = (() => {
         for (const r of p.routes || []) if (it.ids.includes(r.id)) r.pts.reverse();
         markDirty(); try { renderPrint(); } catch(e){}   // eslint-disable-line no-undef
         d.oncancel = null; d.close(); venster(afdrukken).then(res); });
+      // een vluchtroute laten voorstellen (routevoorstel.js): naar de tekentafel, daar overnemen of annuleren
+      d.querySelectorAll('[data-pcr]').forEach(x => x.onclick = () => { const it = l[+x.dataset.pcr]; klaar(false); closePrint(); ROUTEVOORSTEL.toon(it.voorstel); });   // eslint-disable-line no-undef
       d.querySelectorAll('[data-pcb]').forEach(x => x.onclick = () => { klaar(false); if (!BLAD.bewerken){ const k = $('#bwKnop'); if (k) k.click(); } });
       d.showModal(); const h = d.querySelector('.primary'); if (h) h.focus();
     });

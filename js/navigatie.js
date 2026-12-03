@@ -68,7 +68,7 @@ const NAV = (() => {
     const b = vakVan(P(), new Set(sel)); if (!b) return;
     zoomNaarVak(b.x0, b.y0, b.x1, b.y1, 80, Math.max(4, zoomNu()));   // niet verder dan 400% (tenzij je al verder was)
   }
-  N.zoomOp = zoomOp; N.zoomNu = zoomNu; N.zoomAlles = zoomAlles; N.zoomSelectie = zoomSelectie;
+  N.zoomOp = zoomOp; N.zoomNu = zoomNu; N.zoomAlles = zoomAlles; N.zoomSelectie = zoomSelectie; N.zoomNaarVak = zoomNaarVak;
   window.zoomBy = f => zoomOp(zoomNu() / f);   // de knoppen + en − van de tekentafel: f > 1 = uitzoomen
 
   /* ---------- wiel, touchpad en knijpen ---------- */
