@@ -157,8 +157,8 @@ const Bewaren = (() => {
   d.parts = d.parts || []; d.settings = d.settings || {};
   // de inhoud zoals hij in de opslag staat (vóór wat er bij het openen wordt aangevuld): daaraan toetst status.js de
   // vingerafdruk. Aanvullen bij het openen (bedrijfsnaam, standaardteksten, standaardindeling) maakt nooit concept.
-  window.PLAN_OPSLAG = JSON.stringify(d);
-  if (!d.settings.bedrijf) d.settings.bedrijf = rec.naam || '';
+  window.PLAN_OPSLAG = JSON.stringify(d); window.PLAN_NAAM = rec.naam || '';
+  if (!String(d.settings.bedrijf || '').trim()) d.settings.bedrijf = Revisie.drukNaam(d, rec.naam);   // dezelfde schrijfwijze als bij vaststellen
   if (!d.parts.some(p => !p.calOnly)){ location.replace('./?p=' + encodeURIComponent(rec.id) + '&toevoegen=1'); return; }
   document.getElementById('plan-data').textContent = JSON.stringify(d);
   const laad = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.body.appendChild(s); });
@@ -167,6 +167,7 @@ const Bewaren = (() => {
     await laad('js/blad.js');
     await laad('js/navigatie.js');
     await laad('js/status.js');
+    await laad('js/plancheck.js');
   } catch(e){ document.getElementById('laden').textContent = 'De tekentafel kon niet worden geladen. Herlaad de pagina.'; console.error(e); return; }
   Bewaren._koppel(rec);
   document.getElementById('laden').remove();

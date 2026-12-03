@@ -79,3 +79,5 @@
    met een witte rand, samen ongeveer 30%; klikken gaat er dwars doorheen; nooit bij een vastgesteld plan */
 .blad-concept{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;overflow:hidden;pointer-events:none;opacity:.36}
 .blad-concept span{display:block;white-space:nowrap;line-height:1;font-weight:900;letter-spacing:.12em;color:#1f2328;-webkit-text-stroke:1.8mm #fff;paint-order:stroke fill;text-shadow:0 0 1.5mm #fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.bk-leg .en,.bk-regel .en,h4 .en{font-style:normal;opacity:.85}.bk-leg .en{font-size:.86em}h4 .en{font-size:.62em;letter-spacing:.03em}
+.page.blad .bb-tekst .t p.en-t{font-style:italic;margin:.5em 0 0;padding-top:.35em;border-top:.2mm solid #999}

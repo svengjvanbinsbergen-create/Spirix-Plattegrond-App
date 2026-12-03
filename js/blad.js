@@ -126,6 +126,68 @@ const BLAD = (() => {
 
   /* ---------- een blad tekenen ---------- */
   const FONTS = {Arial: 'Arial,Helvetica,sans-serif', Verdana: 'Verdana,Geneva,sans-serif', Nunito: 'Nunito,Arial,sans-serif', Georgia: 'Georgia,serif'};
+  /* tweetalig blad (Instellingen van het blad: "Ook in het Engels"): voor internationale medewerkers en bezoekers.
+     Titel, legenda en "U bevindt zich hier · You are here". De drie standaardteksten (ongeval, brand, ontruiming) krijgen een Engelse kop
+     en een korte Engelse samenvatting, iets kleiner gezet zodat ze in hetzelfde vak passen; een zelf geschreven tekst blijft zoals hij is. */
+  const EN = {nooduitgang: 'Emergency exit', uitgang: 'Exit', verzamelplaats: 'Assembly point', noodontgrendeling: 'Emergency door release',
+    brandblusser: 'Fire extinguisher', co2: 'CO2 extinguisher', slanghaspel: 'Fire hose reel', blusdeken: 'Fire blanket', brandmelder: 'Fire alarm call point',
+    brandweerkluis: 'Fire service key box', ehbo: 'First aid', aed: 'AED (defibrillator)', oogdouche: 'Eye wash', douche: 'Emergency shower', brancard: 'Stretcher',
+    afsluiter_gas: 'Gas shut-off', afsluiter_water: 'Water shut-off', elektra: 'Main electrical switch', neon: 'Neon emergency switch', cv: 'Heating emergency switch',
+    gas: 'Gas cylinders', zuurstof: 'Oxygen', bhv_knop: 'Emergency alarm button', route: 'Escape route'};
+  const engels = () => !!(DATA.settings && DATA.settings.engels);
+  /* de drie standaardteksten in het Engels (kort), alleen zolang de tekst nog de standaardtekst is: wie hem zelf schrijft, schrijft ook de vertaling */
+  const EN_TEKST = {
+    ongeval: {kop: 'IN CASE OF AN ACCIDENT', tekst: 'Press the nearest emergency alarm button, or alert the nearest supervisor or emergency responder (BHV). Call 112: give your name, what happened, the help needed, the number of casualties and the location. Stay with the victim until help arrives.'},
+    brand: {kop: 'IN CASE OF FIRE', tekst: 'Press the nearest emergency alarm button, or alert the nearest supervisor or emergency responder (BHV). Call 112: give your name, what happened, the help needed and the location. Follow the evacuation procedure.'},
+    ontruiming: {kop: 'IN CASE OF EVACUATION', tekst: 'Switch off equipment, close windows and doors. Leave by the safest route, follow instructions and report at the assembly point.'}};
+  const KOPPEN = {ongeval: ['WAT TE DOEN BIJ EEN ONGEVAL', 'BIJ EEN ONGEVAL'], brand: ['WAT TE DOEN BIJ BRAND', 'BIJ BRAND'], ontruiming: ['WAT TE DOEN BIJ ONTRUIMING', 'BIJ ONTRUIMING']};
+  // korte versie: als de lange Engelse tekst alleen past met letters onder het leesadvies (vooral op A4)
+  const EN_KORT = {
+    ongeval: {kop: 'IN CASE OF AN ACCIDENT', tekst: 'Press the nearest alarm button or call 112. Stay with the victim.'},
+    brand: {kop: 'IN CASE OF FIRE', tekst: 'Press the nearest alarm button or call 112. Follow the evacuation procedure.'},
+    ontruiming: {kop: 'IN CASE OF EVACUATION', tekst: 'Leave by the safest route and report at the assembly point.'}};
+  const MIN_LEES = 2.0;   // advies: kleinste lettergrootte (mm, op het papier zelf) voor instructietekst; ±1,4 mm hoofdletterhoogte
+  const papierSchaal = () => paper === 'A4' ? 210 / 297 : 1;
+  /* automatisch passend maken bij het tekenen (alleen de weergave; de indeling zelf blijft zoals je hem instelde).
+     Elke keuze wordt één keer gemeten en onthouden. */
+  const keuzes = new Map();
+  function onthoud(key, f){ if (keuzes.has(key)) return keuzes.get(key); if (keuzes.size > 300) keuzes.clear(); const v = f(); keuzes.set(key, v); return v; }
+  // tweetalige standaardtekst: zo groot mogelijk, liefst boven het leesadvies op het gekozen papier; anders de korte Engelse tekst
+  function tekstKeuze(T, b, p, o, cal){
+    const g0 = b.grootte || 4, sch = papierSchaal();
+    return onthoud(JSON.stringify(['t', b.bron, b.w, b.h, g0, b.kolommen, b.kop, b.kopGrootte, b.kopTonen, T.lettertype, T.staand, sch]), () => {
+      const past = (g, kort) => !blokPastNiet(T, Object.assign({}, b, {_keuze: {g, kort}}), p, o, cal);
+      const stappen = [1, 0.95, 0.9, 0.85, 0.8];
+      // lang, kort, en als laatste alleen de Engelse kop (dan blijft de Nederlandse tekst op zijn eigen maat)
+      for (const kort of [0, 1, 2]) for (const f of stappen){ const g = g0 * f; if (g * sch < MIN_LEES - 1e-9 && f < 1) break; if (past(g, kort)) return {g, kort}; }
+      for (const f of stappen) if (past(g0 * f, 1)) return {g: g0 * f, kort: 1};
+      return {g: g0, kort: 2};
+    });
+  }
+  // een vastgesteld plan drukt precies zoals het werd vastgesteld: alleen concepten en plannen die zijn vastgesteld met deze werkwijze (revisie.pas) passen zich aan
+  const pasAan = () => { const r = Revisie.van(DATA.settings); return r.status !== 'vastgesteld' || r.pas >= 1; };
+  // legenda: eerst meer kolommen (als ze breed genoeg blijven), dan stap voor stap kleinere regels tot de leesbare ondergrens
+  function legendaKeuze(T, b, p, o, cal, h){
+    const g0 = b.grootte || 3.5, k0 = Math.max(1, b.kolommen || 1), kmax = Math.max(k0, Math.min(k0 + 2, Math.floor(b.w / 30)));
+    return onthoud(JSON.stringify(['l', b.w, b.h, g0, k0, T.lettertype, cal, h]), () => {
+      const past = (kol, g) => !blokPastNiet(T, Object.assign({}, b, {_keuze: {kol, g}}), p, o, cal);
+      if (past(k0, g0)) return {kol: k0, g: g0};
+      for (let g = g0; g >= MEETBAAR.legenda - 1e-9; g = Math.round((g - 0.1) * 100) / 100)
+        for (let kol = k0; kol <= kmax; kol++) if (past(kol, g)) return {kol, g};
+      return {kol: k0, g: g0};
+    });
+  }
+  // de lettergrootte van een tekstvak zoals hij wordt afgedrukt, in mm op het papier zelf (plancheck)
+  function tekstOpPapier(b, p, o){
+    const T = sjabloon(false), k = tweetalig(b) ? tekstKeuze(T, b, p, o, false) : null;
+    return (k ? k.g : (b.grootte || 4)) * papierSchaal();
+  }
+  function tweetalig(b){
+    if (!engels() || !EN_TEKST[b.bron]) return null;
+    const S = DATA.settings, t = S.texts && S.texts[b.bron] != null ? S.texts[b.bron] : DEFAULT_TEXTS[b.bron];
+    return String(t).trim() === String(DEFAULT_TEXTS[b.bron]).trim() ? EN_TEKST[b.bron] : null;
+  }
+  window.legEn = t => engels() && EN[t] ? ` <i class="en">/ ${esc(EN[t])}</i>` : '';
   function kleurVan(T, c){ return c === 'hoofd' ? T.hoofdkleur : c || ''; }
   function vul(t, p, o, cal){
     const S = DATA.settings;
@@ -152,13 +214,23 @@ const BLAD = (() => {
       case 'noord': return northSVG((p.north || 0) + th);
       case 'legenda': {
         const h = cal ? calLegendHTML(p) : legendHTML(p);
-        return `<div class="bk-leg" style="grid-template-columns:repeat(${Math.max(1, b.kolommen || 1)},1fr);font-size:${b.grootte || 3.5}mm">${h}</div>`; }
+        // veel soorten symbolen (of tweetalig): eerst zelf passend maken (meer kolommen, kleinere regels), pas daarna "past niet"
+        const k = b._keuze || (pasAan() ? legendaKeuze(T, b, p, o, cal, h) : {kol: Math.max(1, b.kolommen || 1), g: b.grootte || 3.5});
+        return `<div class="bk-leg" style="grid-template-columns:repeat(${k.kol},1fr);font-size:${+k.g.toFixed(2)}mm">${h}</div>`; }
       case 'tekst': {
-        const kop = b.kopTonen !== false && b.kop ? `<h4 style="background:${esc(kleurVan(T, b.kopKleur || 'hoofd'))};color:${esc(b.kopTekstKleur || '#fff')};font-size:${b.kopGrootte || 6.6}mm">${esc(b.kop).replace(/\n/g, '<br>')}</h4>` : '';
-        return `${kop}<div class="t" style="font-size:${b.grootte || 4}mm;columns:${Math.max(1, b.kolommen || 1)}">${textHTML(tekstVan(b))}</div>`; }
+        const k = tweetalig(b) ? b._keuze || tekstKeuze(T, b, p, o, cal) : null, en = k && (k.kort ? EN_KORT[b.bron] : EN_TEKST[b.bron]), enTekst = en && k.kort !== 2, kopEn = en && KOPPEN[b.bron].includes(String(b.kop || '').replace(/\s+/g, ' ').trim().toUpperCase()) ? `${/\n/.test(b.kop) ? '<br>' : ' · '}<span class="en">${en.kop}</span>` : '';   // kop van één regel: Engels erachter
+        const kop = b.kopTonen !== false && b.kop ? `<h4 style="background:${esc(kleurVan(T, b.kopKleur || 'hoofd'))};color:${esc(b.kopTekstKleur || '#fff')};font-size:${b.kopGrootte || 6.6}mm">${esc(b.kop).replace(/\n/g, '<br>')}${kopEn}</h4>` : '';
+        // tweetalig: de standaardtekst krijgt een korte Engelse samenvatting eronder; alles iets kleiner zodat het in hetzelfde vak past
+        const g = k ? k.g : (b.grootte || 4);
+        return `${kop}<div class="t" style="font-size:${+g.toFixed(2)}mm;columns:${Math.max(1, b.kolommen || 1)}">${textHTML(tekstVan(b))}${enTekst ? `<p class="en-t" lang="en">${esc(en.tekst)}</p>` : ''}</div>`; }
       case 'regel': {
         // geen revisiedatum: geen los woord "Revisie" (een plan uit de vorige versie drukt af zoals het daar deed)
         let t = vul(b.tekst, p, o, cal); if (/^\s*Revisie\s*$/i.test(t) && !Revisie.van(DATA.settings).oud) t = ''; if (b.hoofdletters) t = t.toUpperCase();
+        // tweetalig: de titel krijgt "EVACUATION PLAN" (een losse titel eronder, kleiner; een titel met meer erin, ernaast)
+        if (!cal && engels() && /^\s*ontruimingsplattegrond/i.test(t)){
+          if (/^\s*ontruimingsplattegrond\s*$/i.test(t)) return `<div class="bk-regel" style="flex-direction:column;line-height:1.02;font-size:${(b.grootte || 6) * 0.74}mm;font-weight:${b.vet ? 700 : 400};color:${esc(b.kleur || '#111')};text-align:center;justify-content:center"><span>${esc(t)}</span><span class="en" style="font-size:.56em;letter-spacing:.04em">EVACUATION PLAN</span></div>`;
+          t = t.replace(/^(\s*ontruimingsplattegrond)/i, '$1 / ' + (b.hoofdletters || /^\s*ONTRUIMINGS/.test(t) ? 'EVACUATION PLAN' : 'Evacuation plan'));
+        }
         return `<div class="bk-regel" style="font-size:${b.grootte || 6}mm;font-weight:${b.vet ? 700 : 400};text-align:${{links: 'left', rechts: 'right'}[b.uitlijning] || 'center'};justify-content:${{links: 'flex-start', rechts: 'flex-end'}[b.uitlijning] || 'center'};color:${esc(b.kleur || '#111')}">${esc(t)}</div>`; }
       case 'logo': return b.beeld ? `<img src="${esc(b.beeld)}" alt="">` : (BLAD.bewerken ? '<div class="bk-leeg">Logo of afbeelding<br><small>kies rechts een bestand</small></div>' : '');
       case 'tabel': {
@@ -204,14 +276,19 @@ const BLAD = (() => {
     return false;
   }
   let meetBak = null;
+  const gemeten = new Map();   // blok-HTML → past niet (leeg bij nieuwe lettertypen)
   function blokPastNiet(T, b, p, o, cal){
     if (!meetBak || !meetBak.isConnected){
       meetBak = document.createElement('div'); meetBak.setAttribute('aria-hidden', 'true');
       meetBak.style.cssText = 'position:fixed;left:-30000px;top:0;visibility:hidden;pointer-events:none';
       document.body.appendChild(meetBak);
     }
-    meetBak.innerHTML = paginaOpen(T, cal) + blokHTML(T, b, p, o, cal, 0) + '</div>';
-    const r = pastNiet(meetBak.querySelector('.bb')); meetBak.innerHTML = ''; return r;
+    // alleen blokken meten die veranderden: dezelfde HTML op hetzelfde blad geeft dezelfde uitkomst
+    const html = paginaOpen(T, cal) + blokHTML(T, b, p, o, cal, 0) + '</div>';
+    if (gemeten.has(html)) return gemeten.get(html);
+    meetBak.innerHTML = html;
+    const r = pastNiet(meetBak.querySelector('.bb')); meetBak.innerHTML = '';
+    if (gemeten.size > 500) gemeten.clear(); gemeten.set(html, r); return r;
   }
   // op welke bladen moet dit blok passen? Een tekst is overal gelijk; de legenda hangt af van het gebouwdeel.
   function bladenVoor(b, list){
@@ -461,7 +538,8 @@ const BLAD = (() => {
       const vast = sleep.vast && sleep.vast[as];
       if (!vrij && vast != null && gelijk.some(([v]) => Math.abs(v - vast) < 0.01) && Math.abs(vast - pos) <= drempel) k = vast - pos;
       else { let gw = false;
-        if (!vrij) for (const [v] of gelijk){ const d = v - pos; if (Math.abs(d) <= drempel && (k == null || Math.abs(d) < Math.abs(k) - 0.01)){ k = d; gw = true; } }
+        // binnen de kleefafstand gaat gelijke tussenruimte vóór een gewone randlijn (die kleeft alleen als hij er precies op ligt)
+        if (!vrij) for (const [v] of gelijk){ const d = v - pos; if (Math.abs(d) <= drempel && (k == null || !gw && Math.abs(k) > 0.01 || Math.abs(d) < Math.abs(k) - 0.01)){ k = d; gw = true; } }
         sleep.vast = Object.assign(sleep.vast || {}, {[as]: gw ? rond(pos + k) : null}); }
       const v = k != null ? rond(pos + k) : stap(pos);
       return Math.max(0, Math.min(Math.max(0, max - maatV), v));
@@ -542,7 +620,7 @@ const BLAD = (() => {
   }
   const verbergGidsen = () => { const o = document.querySelector('#pvPages .bw-gids'); if (o){ o.innerHTML = ''; o.hidden = true; } };
   // pijltjestoetsen: 1 mm, Shift = 10 mm, Alt = 0,1 mm; een reeks tikken vlak na elkaar is één stap in Ongedaan maken
-  let duw = null, duwT = null;
+  let duw = null, duwT = null, duwM = 0;
   function duwBlok(dx, dy){
     const b = sel && blok(sel); if (!b) return false;
     const T = sjabloon(isCal()), [W, H] = maat(T), nu = Date.now();
@@ -551,7 +629,9 @@ const BLAD = (() => {
     b.x = rond(Math.max(0, Math.min(Math.max(0, W - b.w), b.x + dx))); b.y = rond(Math.max(0, Math.min(Math.max(0, H - b.h), b.y + dy)));
     if (vervolg){ duw.t = nu; markDirty(); }
     else if (stapAls(voor)) duw = {id: b.id, voor, t: nu};
-    naBlokWijziging(b, T, false); markeerScherm();
+    naBlokWijziging(b, T, false);
+    // meten pas als de toetsen even stilstaan (bij ingedrukt houden niet bij elke stap)
+    cancelAnimationFrame(duwM); duwM = requestAnimationFrame(markeerScherm);
     clearTimeout(duwT); duwT = setTimeout(verbergGidsen, 1200);
     return true;
   }
@@ -568,6 +648,7 @@ const BLAD = (() => {
       <div class="bw-rij"><div class="seg" id="bwStand"><button data-s="1" class="${T.staand ? 'on' : ''}">Staand</button><button data-s="0" class="${T.staand ? '' : 'on'}">Liggend</button></div></div>
       <div class="bw-rij">${kleurVeld('bwKleur', T.hoofdkleur, 'Hoofdkleur')}
       <label class="bw-f"><span>Lettertype</span><select id="bwFont">${Object.keys(FONTS).map(f => `<option ${f === T.lettertype ? 'selected' : ''}>${f}</option>`).join('')}</select></label></div>
+      ${cal ? '' : `<label class="check bw-en"><input type="checkbox" id="bwEngels" ${engels() ? 'checked' : ''}> <span>Ook in het Engels<br><small class="muted">Titel, legenda, "You are here" en de standaardteksten (kort), voor wie geen Nederlands leest. Een zelf geschreven tekst vertaal je zelf (Instellingen).</small></span></label>`}
       <p class="muted">Groen is de kleur voor vluchten (NEN-ISO 7010), rood voor brand. Kies je een andere kleur, houd het dan goed leesbaar.</p>
       <label class="bw-f"><span>Blok toevoegen</span><select id="bwNieuw"><option value="">Kies…</option>${Object.entries(NAMEN).filter(([k]) => k !== 'tabel' || cal).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div>`;
     if (b){
@@ -623,6 +704,7 @@ const BLAD = (() => {
       for (const q of T.blokken){ q.x = Math.round(q.x*fx); q.w = Math.round(q.w*fx); q.y = Math.round(q.y*fy); q.h = Math.round(q.h*fy); } }));
     on('bwKleur', 'onchange', e => wijzig(() => { T.hoofdkleur = e.target.value; }));
     on('bwFont', 'onchange', e => wijzig(() => { T.lettertype = e.target.value; }));
+    on('bwEngels', 'onchange', e => wijzig(() => { if (e.target.checked) DATA.settings.engels = true; else delete DATA.settings.engels; }));
     on('bwNieuw', 'onchange', e => { const t = e.target.value; if (!t) return; wijzig(() => {
       const [W, H] = maat(T), n = {id: uid('b'), type: t, x: Math.round(W/2 - 40), y: Math.round(H/2 - 20), w: 80, h: 40};
       if (t === 'tekst') Object.assign(n, {bron: 'eigen', kop: 'NIEUWE TEKST', eigen: 'Typ hier je tekst.', grootte: 4, kopGrootte: 6, kolommen: 1, kopTonen: true, h: 60});
@@ -693,10 +775,12 @@ const BLAD = (() => {
     if (k === 'vast' && typeof STATUS !== 'undefined') STATUS.venster();   // eslint-disable-line no-undef
     return k === 'toch';
   }
+  // daarna de plancheck (plancheck.js): ontbreekt er iets of is het niet leesbaar, dan eerst dat laten zien
+  const plancheck = async () => typeof PLANCHECK === 'undefined' || PLANCHECK.magAfdrukken();   // eslint-disable-line no-undef
   async function magAfdrukken(){
     if (!await conceptVraag()) return false;
     const cal = isCal(), fout = overloop(pagesFor(printSel), cal);
-    if (!fout.length) return true;
+    if (!fout.length) return plancheck();
     const T = sjabloon(cal), oud = oudeStandaard(T);
     const k = await vraag(`<p style="margin:0 0 10px;line-height:1.45"><b>Niet alle tekst past op het blad.</b> Wat niet past, valt weg op de afdruk en in de PDF:</p>
       <ul style="margin:0 0 10px;padding-left:20px;line-height:1.5">${fout.map(f => `<li>${esc(f.naam)}</li>`).join('')}</ul>
@@ -710,7 +794,7 @@ const BLAD = (() => {
       const nog = overloop(pagesFor(printSel), cal);
       melding(nog.length ? 'Standaardindeling toegepast, maar nog niet alle tekst past (rood omrand).' : 'Standaardindeling toegepast: alle tekst past. Bekijk het blad en druk dan af.');
     }
-    return k === 'toch';
+    return k === 'toch' && plancheck();
   }
   function aanUit(aan){
     B.bewerken = !!aan; document.getElementById('printView').classList.toggle('bw-aan', B.bewerken);
@@ -733,7 +817,7 @@ const BLAD = (() => {
       ev.preventDefault(); ev.stopImmediatePropagation(); go.click();
     }, true);
     // lettertypes die later binnenkomen veranderen de maat van de tekst: opnieuw meten
-    try { document.fonts.addEventListener('loadingdone', () => { if (!$('#printView').hidden) markeerScherm(); }); } catch(e){}
+    try { document.fonts.addEventListener('loadingdone', () => { gemeten.clear(); keuzes.clear(); if (!$('#printView').hidden) markeerScherm(); }); } catch(e){}
     $('#printView').insertAdjacentHTML('beforeend', '<aside id="bwPaneel" class="bw-paneel"></aside>');
     // zoomen: percentage met menu, wiel, knijpen (touchpad en tablet), spatie+slepen en de middelste muisknop
     $('#pvCount').insertAdjacentHTML('afterend', '<button class="btn pv-zoom" id="pvZoom" type="button" title="Zoom: klik voor meer keuzes" aria-haspopup="menu">100%</button>');
@@ -810,6 +894,8 @@ const BLAD = (() => {
       if (B.bewerken && !ctrl && !(ev.altKey && ev.shiftKey) && /^Arrow(Left|Right|Up|Down)$/.test(k) && sel){
         const d = ev.altKey ? 0.1 : ev.shiftKey ? 10 : 1, ddx = {ArrowLeft: -d, ArrowRight: d}[k] || 0, ddy = {ArrowUp: -d, ArrowDown: d}[k] || 0;
         if (duwBlok(ddx, ddy)) stop(); return; }
+      // Alt+pijltje zonder gekozen blok: niets doen, maar ook niet de browser terug of vooruit laten gaan (weg van het blad)
+      if (B.bewerken && !ctrl && ev.altKey && /^Arrow(Left|Right|Up|Down)$/.test(k)){ ev.preventDefault(); return; }
     }, true);
     $('#pvBack').addEventListener('click', () => { if (B.bewerken) aanUit(false); });
     document.addEventListener('keydown', ev => {
@@ -843,7 +929,8 @@ const BLAD = (() => {
     const oud = DATA.settings && DATA.settings.blad; const uit = r0.apply(this, arguments);
     if (oud){ const nu = DATA.settings.blad = DATA.settings.blad || {}; for (const k of Object.keys(oud)) if (!(k in nu)) nu[k] = oud[k]; }
     return uit; }; }
-  B.sjabloon = sjabloon; B.bladHTML = bladHTML;
+  B.sjabloon = sjabloon; B.bladHTML = bladHTML; B.overloop = overloop; B.tekstOpPapier = tekstOpPapier; B.MIN_LEES = MIN_LEES;
+  B.merkStap = () => { if (undoStack.length) merk(undoStack[undoStack.length - 1]); };   // plancheck: deze tekenstap mag ook in het afdrukscherm ongedaan   // plancheck.js: tekst die niet past
   // Ctrl+Z op de tekentafel raakte de indeling van het blad: laat dat zien in plaats van het stil terug te draaien op de achtergrond
   B.toonIndeling = (tekst) => { if ($('#printView').hidden) openPrint('part'); if (!B.bewerken) aanUit(true); melding(tekst, 7000); };
   B.zoom = {zet: zetZoom, actie: zoomActie, get schaal(){ return sc; }, get vast(){ return zoom; }};

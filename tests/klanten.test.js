@@ -39,6 +39,7 @@ async function zaai(ctx, basis){
       const data = leegProjectData(`${klant} – vestiging ${Math.floor(i / K) + 1}`, `Straat ${i}, ${plaatsen[i % 5]}`); data.settings.bedrijf = klant;
       data.parts = [nieuwDeel({ id: 'd' + i, name: 'Begane grond', underlay: beeld(i), locations: [{ id: 'o1', name: 'Hal', x: 10, y: 10 }] })];
       if (i === 0) data.settings.bedrijf = '  bakkerij  de VRIES 1 ';   // andere schrijfwijze: hoort bij dezelfde klant
+      if (i === 83 || i === 123) data.settings.bedrijf = data.settings.bedrijf.toLowerCase();   // 2 tegen 2: de schrijfwijze met hoofdletters wint
       if (i === 1 || i === 2) data.settings.bedrijf = '';            // geen bedrijfsnaam: "Zonder klant"
       if (i % 2){ data.settings.revisie = { status: 'vastgesteld', datum: '2026-11-15', versie: 2 }; data.settings.vastgesteld = 'QHSE'; data.settings.revisie.hash = Revisie.hash(data); }
       recs.push({ id: 'p' + i, naam: data.settings.bedrijf + ' – vestiging ' + (Math.floor(i / K) + 1), adres: `Straat ${i}, ${plaatsen[i % 5]}`, gemaakt: d, gewijzigd: d, stempel: 's' + i, schema: 2, data });
@@ -83,6 +84,8 @@ async function scenario(br, basis, W, H, shots, eerste){
     return { laatst: g[g.length - 1] === z, zonder: z && leden(z).sort(), bakker: b.map(x => x.querySelector('.gnaam').textContent), bleden: b[0] && leden(b[0]).length }; });
   ok(o.laatst && JSON.stringify(o.zonder) === '["p1","p2"]', 'zonder bedrijfsnaam: samen in "Zonder klant" (onderaan), niet onder de projectnaam', o);
   ok(o.bakker.length === 1 && o.bakker[0] === 'Bakkerij De Vries 1' && o.bleden === 4, 'andere hoofdletters en spaties: dezelfde klant, kopje in de meest gebruikte schrijfwijze', o);
+  o = await pg.evaluate(() => [...document.querySelectorAll('#lijst .groep .gnaam')].map(e => e.textContent).filter(t => /smederij visser 4$/i.test(t)));
+  ok(o.length === 1 && o[0] === 'Smederij Visser 4', 'evenveel van twee schrijfwijzen: die met hoofdletters', o);
   await pg.selectOption('#sorteer', 'naam'); await wacht(pg);
   o = await pg.evaluate(() => [...document.querySelectorAll('#lijst .groep .gnaam')].map(e => e.textContent));
   ok(o[o.length - 1] === 'Zonder klant', 'A–Z: "Zonder klant" blijft onderaan'); o = o.filter(x => x !== 'Zonder klant');

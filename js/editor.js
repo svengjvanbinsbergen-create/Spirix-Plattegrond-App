@@ -531,8 +531,9 @@ function partInner(p, th, opt){
   return h;
 }
 function ubzhSVG(o, th, ed, isSel){
-  const fs = SZ()*(ed?0.62:0.95), txt = ed ? o.name : 'U bevindt zich hier';
-  const w = fs*0.56*txt.length + fs*1.4, hh = fs*1.75;
+  // tweetalig: twee regels, "You are here" eronder (iets kleiner, schuin), zodat het label even breed blijft en alles erin past
+  const fs = SZ()*(ed?0.62:0.95), en = !ed && DATA.settings.engels, txt = ed ? o.name : 'U bevindt zich hier';
+  const w = fs*0.56*txt.length + fs*1.4, hh = fs*(en ? 2.85 : 1.75);
   const pos = o.lab || 'onder'; const off = SZ()*2.2;
   // positie label t.o.v. punt (in paginarichting)
   let bx, by;
@@ -545,7 +546,7 @@ function ubzhSVG(o, th, ed, isSel){
   return `<g data-id="${o.id}" transform="translate(${o.x},${o.y}) rotate(${-th})">
     <path d="M0 0L${ex+nx} ${ey+ny}L${ex-nx} ${ey-ny}Z" fill="#2B3990"/>
     <rect x="${bx}" y="${by}" width="${w}" height="${hh}" fill="#2B3990" ${isSel?'stroke="#1e66f5" stroke-width="8"':''}/>
-    <text x="${cx}" y="${cy+fs*0.36}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="${fs}" fill="#fff">${esc(txt)}</text>
+    ${en ? `<text x="${cx}" y="${cy-fs*0.2}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="${fs}" fill="#fff">${esc(txt)}</text><text x="${cx}" y="${cy+fs*0.95}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="${fs*0.82}" font-style="italic" fill="#fff">You are here</text>` : `<text x="${cx}" y="${cy+fs*0.36}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="${fs}" fill="#fff">${esc(txt)}</text>`}
     ${ed?`<circle r="${SZ()*0.22}" fill="#2B3990" stroke="#fff" stroke-width="4"/>`:''}</g>`;
 }
 function rotBox(w,h,th){ return (th%180===0) ? [0,0,w,h] : [w/2-h/2, h/2-w/2, h, w]; }
@@ -2971,8 +2972,9 @@ function northSVG(a){ return `<svg viewBox="-50 -50 100 100" class="nrd"><circle
 function rotImgSVG(href,w,h,th){ const [x,y,vw,vh]=rotBox(w,h,th); return `<svg viewBox="${x} ${y} ${vw} ${vh}" preserveAspectRatio="xMinYMid meet"><g transform="rotate(${th} ${w/2} ${h/2})"><image href="${href}" width="${w}" height="${h}"/></g></svg>`; }
 function legendHTML(p){
   const types = ORDER.filter(t=>p.symbols.some(s=>s.t===t));
-  let h = types.map(t=>`<div>${iconSVG(t)}<span>${esc(ICONS[t].n)}</span></div>`).join('');
-  h += `<div>${routeLegendSVG()}<span>Vluchtrichting</span></div>`;
+  const en = t => typeof legEn === 'function' ? legEn(t) : '';
+  let h = types.map(t=>`<div>${iconSVG(t)}<span>${esc(ICONS[t].n)}${en(t)}</span></div>`).join('');
+  h += `<div>${routeLegendSVG()}<span>Vluchtrichting${en('route')}</span></div>`;
   for (const kk of LINE_ORDER) if (LINE_K[kk].leg && p.walls && p.walls.segs.some(z=>z.k===kk)) h += `<div><svg viewBox="0 0 46 20">${linesInner({nodes:[{id:'a',x:2,y:10},{id:'b',x:44,y:10}], segs:[{id:'s',a:'a',b:'b',k:kk}]}, false).replace(/stroke-width="([\d.]+)"/g,(m,v)=>`stroke-width="${r1(v*0.55)}"`)}</svg><span>${LINE_K[kk].n}</span></div>`;
   if ((p.legendExtra||[]).includes('atex') || p.areas.some(a=>a.t==='atex')) h += `<div>${atexLegendSVG()}<span>Atex-zone</span></div>`;
   return h;

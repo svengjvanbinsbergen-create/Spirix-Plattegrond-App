@@ -107,8 +107,10 @@
       for (const r of volgorde){ const naam = klantVan(r), key = naam ? plat(naam) : '';
         if (!groepen.has(key)) groepen.set(key, {naam: naam || ZONDER, l: [], tel: new Map()}); const g = groepen.get(key); g.l.push(r);
         if (naam) g.tel.set(naam, (g.tel.get(naam) || 0) + 1); }
-      // meest gebruikte schrijfwijze (bij gelijk aantal: die bovenaan in de huidige sortering)
-      for (const g of groepen.values()){ let best = 0; for (const [n, c] of g.tel) if (c > best){ best = c; g.naam = n; } }
+      // meest gebruikte schrijfwijze
+      // bij gelijk aantal: de schrijfwijze met de meeste hoofdletters aan het begin van een woord ("Bakkerij De Vries")
+      const hoofd = n => (n.match(/(^|\s)\p{Lu}/gu) || []).length;
+      for (const g of groepen.values()){ let best = 0, bh = -1; for (const [n, c] of g.tel){ const h = hoofd(n); if (c > best || (c === best && h > bh)){ best = c; bh = h; g.naam = n; } } }
       // volgorde van de klanten: A–Z, of (laatst gewijzigd) de klant met het laatst gewijzigde project bovenaan; "Zonder klant" onderaan
       const gl = [...groepen.entries()]; if (sorteer !== 'recent') gl.sort((a, b) => abc(a[1].naam, b[1].naam));
       gl.sort((a, b) => (a[0] === '') - (b[0] === ''));
@@ -214,8 +216,11 @@
       // alleen de projectnaam; de bedrijfsnaam op de plattegronden blijft (die wijzig je in de tekentafel, Instellingen).
       // De stempel blijft gelijk: de inhoud is niet veranderd, een open tekentafel hoeft niet te herladen (en houdt de naam bij bewaren)
       const na = kopie(voor); na.naam = nieuw; na.schema = 2;
-      await Opslag.terugzetten(na); meld({id, naam: nieuw});
-      stap(`Naam gewijzigd in "${nieuw}"`, [[voor, kopie(na)]]);
+      // zonder bedrijfsnaam staat de projectnaam op de plattegronden: een vastgesteld plan wordt dan concept (nieuwe stempel,
+      // zodat een open tekentafel de status overneemt)
+      const anders = na.data && Revisie.controleer(na.data, nieuw); if (anders) na.stempel = Opslag.nieuwId();
+      await Opslag.terugzetten(na); meld(anders ? {id, naam: nieuw, stempel: na.stempel} : {id, naam: nieuw});
+      stap(`Naam gewijzigd in "${nieuw}"` + (anders ? `. Die naam staat op de plattegronden (er is geen bedrijfsnaam ingevuld), dus het plan is nu ${Revisie.label(inst(na))}` : ''), [[voor, kopie(na)]]);
       nogVerversen = false; await terugNaarKaart();
     };
     inp.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); af(true); } else if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); af(false); } });
@@ -272,7 +277,7 @@
       ev.preventDefault();
       const vast = d.querySelector('input[value="vastgesteld"]').checked;
       const voor = await vers(id); if (!voor){ d.close(); return; }
-      const na = kopie(voor), uit = Revisie.kies(na.data, {vast, datum: $('#stDatum').value, versie: $('#stVersie').value, door: $('#stDoor').value});
+      const na = kopie(voor), uit = Revisie.kies(na.data, {vast, datum: $('#stDatum').value, versie: $('#stVersie').value, door: $('#stDoor').value, naam: voor.naam});
       // versies gaan nooit terug: het venster blijft open en zegt welke versie wel kan
       if (uit.fout){ const x = $('#stVersie'); x.setCustomValidity(uit.fout); x.reportValidity(); x.focus(); x.select(); return; }
       d.onclose = null; d.close();
